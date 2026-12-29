@@ -216,6 +216,16 @@ const boot=d=>{const h=location.hash.slice(1);if(d?.topic)topic=d.topic;if(d?.vi
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({view,topic}));
 if(hot?.ready)hot.ready(boot);else boot(hot?.data);
 
+/* 홈 화면에 설치한 앱이 옛 파일에 머물지 않게, 열거나 다시 볼 때 새 버전을 확인 (claude.ai에서는 자체 갱신되므로 제외).
+   배포할 때 index.html의 ?v= 와 version.json의 v를 같은 값으로 올릴 것 */
+const VER=new URLSearchParams((document.querySelector('script[src^="app.js"]')?.src||'').split('?')[1]).get('v');
+async function update(){
+  if(window.claude||!VER||!location.protocol.startsWith('http')||view==='lesson')return;
+  try{const{v}=await(await fetch('version.json?t='+Date.now(),{cache:'no-store'})).json();
+    if(!v||v===VER||view==='lesson'||sessionStorage.getItem('hana.up')===v)return;
+    sessionStorage.setItem('hana.up',v);location.replace(location.pathname+'?u='+encodeURIComponent(v)+location.hash)}catch{}}
+update();document.addEventListener('visibilitychange',()=>{if(!document.hidden)update()});
+
 const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
 use('tts').then(t=>{tts=t;mute()});
 use('sample').then(s=>{sample=s;refresh()});
