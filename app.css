@@ -37,8 +37,8 @@ nav button[aria-current=page]{background:var(--field);font-weight:700}
 .nb span:last-child{text-align:right}
 .start{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding-block:22px}
 .start p{flex:1 1 240px}.start p b{display:block;font-size:19px}
-.stops{list-style:none;margin-block:0;padding:0 0 28px;display:grid;grid-template-columns:repeat(4,1fr);position:relative}
-.stops:before{content:"";position:absolute;left:12.5%;right:12.5%;top:9px;height:8px;background:var(--or)}
+.stops{list-style:none;margin-block:0;padding:0 0 28px;display:grid;grid-template-columns:repeat(3,1fr);position:relative}
+.stops:before{content:"";position:absolute;left:16.6%;right:16.6%;top:9px;height:8px;background:var(--or)}
 .stops li{text-align:center;padding-top:34px;position:relative}
 .stops li:before{content:"";position:absolute;top:0;left:50%;margin-left:-13px;width:26px;height:26px;border-radius:50%;background:var(--bg);border:6px solid var(--or)}
 .stops b{display:block}

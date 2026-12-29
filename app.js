@@ -65,20 +65,17 @@ const kq={mean(k){const{x}=dict[k],o=Object.values(dict).filter(e=>e.t==='k'&&e.
 /* 대화 한 줄을 읽고 뜻 고르기. 이미 지나간 줄의 해석은 화면에 보이므로 보기로 쓰지 않음 */
 const lineQ=(l,i)=>{const a=l.d[i][2],later=l.d.slice(i+1).map(d=>d[2]),other=shuf(LESSONS.filter(x=>x.id!==l.id).flatMap(x=>x.d.map(d=>d[2])));
   return{t:'line',l:l.id,i,o:shuf([a,...[...new Set([...shuf(later),...other])].filter(x=>x!==a).slice(0,3)]),a}};
-const due=()=>Object.entries(st.items).filter(([k,v])=>dict[k]&&v.d<=dkey()).sort((a,b)=>a[1].b-b[1].b||(b[1].w||0)-(a[1].w||0)||(a[1].d<b[1].d?-1:1)).map(e=>e[0]);
 const weak=()=>Object.entries(st.items).filter(([k])=>dict[k]).sort((a,b)=>a[1].b-b[1].b||(b[1].w||0)-(a[1].w||0)).slice(0,10).map(e=>e[0]);
 const revQ=k=>kq[dict[k].t==='k'?'mean':'read'](k);
-/* 하루는 언제나 10문제: 복습 최대 2 + 가타카나 3~4 + 요미가나 3~4 + 대화 2. 틀려도 늘어나지 않고 다음 복습으로 넘어감 */
-const plan=l=>{const own=new Set([...l.k.map(x=>'k:'+x[0]),...l.w.map(x=>'w:'+x[0])]),rv=due().filter(k=>!own.has(k)).slice(0,2);
-  return{rv,k:rv.length<2?4:3,w:rv.length<1?4:3}};
+/* 한 역은 언제나 10문제: 가타카나 4 + 요미가나 4 + 대화 2. 틀려도 늘어나지 않음. 복습은 따로 선택 */
+const PER=4;
 const asks=l=>[...new Set([Math.min(3,l.d.length-1),l.d.length-2])];
 function makeLesson(l){
-  const ks=l.k.map(x=>'k:'+x[0]),ws=l.w.map(x=>'w:'+x[0]),P=plan(l);
+  const ks=l.k.map(x=>'k:'+x[0]),ws=l.w.map(x=>'w:'+x[0]);
   const S=(s,a)=>a.map(q=>({...q,s})),some=(a,n)=>shuf(a).sort((x,y)=>(x in st.items)-(y in st.items)).slice(0,n);
   return{v:3,kind:'lesson',id:l.id,i:0,sec:0,res:{},ok:0,n:0,q:[
-   ...S('복습',P.rv.map(revQ)),
-   ...S('가타카나',[{t:'list',ks},...some(ks,P.k).map(kq.mean)]),
-   ...S('요미가나',[{t:'list',ks:ws},...some(ws,P.w).map(kq.read)]),
+   ...S('가타카나',[{t:'list',ks},...some(ks,PER).map(kq.mean)]),
+   ...S('요미가나',[{t:'list',ks:ws},...some(ws,PER).map(kq.read)]),
    ...S('대화',[...asks(l).map(i=>lineQ(l,i)),{t:'all',l:l.id}])]}}
 /* 예전 방식(쓰기 포함, 문제 수 많음)으로 풀던 학습은 읽기 문제로 바꾸고 10문제에 맞춰 줄임 */
 function trim(s){if(s.v===3)return s;
@@ -89,6 +86,12 @@ function trim(s){if(s.v===3)return s;
   return{...s,v:3,q:[...s.q.slice(0,s.i),conv(at),...rest.filter(q=>q.t==='all'||got.has(q)||q.t==='list'&&[...got].some(p=>p.s===q.s)).map(conv)]}}
 const lineOf=k=>{const[,id,i]=k.split(':'),l=lessonOf(id);return l?.d[i]&&{l,i:+i,d:l.d[i]}};
 const makeDrill=ks=>({v:3,kind:'drill',i:0,sec:0,res:{},ok:0,n:0,q:shuf(ks).map(k=>{if(k[0]!=='l')return{...revQ(k),s:'복습'};const{l,i}=lineOf(k);return{...lineQ(l,i),s:'대화'}})});
+/* 복습 10문제: 덜 외운 단어 4 + 배운 단어 전체에서 무작위 4 + 지난 역의 대화 문장 무작위 2 */
+function reviewKeys(){
+  const its=shuf(Object.entries(st.items).filter(([k])=>dict[k])),bad=v=>v.w>0&&!(v.r??v.b>0);
+  const low=[...its].sort((a,b)=>bad(b[1])-bad(a[1])||a[1].b-b[1].b||(b[1].w||0)-(a[1].w||0)).slice(0,4).map(e=>e[0]);
+  const ln=shuf(all().filter(l=>st.done[l.id]).flatMap(l=>l.d.map((_,i)=>'l:'+l.id+':'+i))).slice(0,2);
+  return[...low,...shuf(its.map(e=>e[0]).filter(k=>!low.includes(k))).slice(0,10-low.length-ln.length),...ln]}
 /* 틀린 문제: 아직 다시 못 맞힌 것 먼저, 최근에 틀린 순 */
 const wrongs=()=>[...Object.entries(st.items).filter(([k])=>dict[k]),...Object.entries(st.lines).filter(([k])=>lineOf(k))].filter(([,v])=>v.w>0)
   .map(([k,v])=>({k,w:v.w,ok:v.r??v.b>0,t:v.wt||v.t})).sort((a,b)=>a.ok-b.ok||b.t-a.t);
@@ -144,12 +147,12 @@ const wins=(x,n)=>Array.from({length:n},(_,i)=>`<rect x="${x+i*62}" y="378" widt
 const art=`<svg viewBox="0 0 1200 500" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><circle cx="905" cy="92" r="40" fill="light-dark(#fff,#fff3cf)" opacity=".9"/><path d="M130 350C300 320 370 170 430 128q40-18 82 0C580 180 660 320 830 350z" fill="var(--far)"/><path d="M391 170c14-20 27-34 39-42q40-18 82 0c13 10 27 26 40 44l-26-8-22 20-28-22-30 24-24-22z" fill="light-dark(#fff,#c9d5f2)"/><path d="M0 330h70v-50h60v30h50v-60h46v80h60v-34h80v40h90v-26h70v26h130v-60h50v36h70v-70h56v70h60v-40h84v44h70v-80h54v60h100v170H0z" fill="var(--mid)"/><g class="train"><path d="M-300 352h1280q58 0 82 62l12 40H-300z" fill="var(--car)"/><path d="M-300 420h1364l6 20H-300z" fill="#f26a1b"/><path d="M-300 440h1370l4 14H-300z" fill="#000" opacity=".16"/><g fill="var(--win)">${wins(-20,15)}<path d="M930 378h46q28 0 44 36h-90z"/></g></g><path d="M0 454h1200v46H0z" fill="var(--plat)"/><path d="M0 454h1200v7H0z" fill="var(--plat2)"/><path d="M0 471h1200v8H0z" fill="#ffd23c"/></svg>`;
 function today(){
   const L=all(),did=Object.values(st.done).filter(d=>d===dkey()).length,l=nextL(),R=alive(sess)?sess:null;
-  const s=(R?.id&&lessonOf(R.id))||l||L[L.length-1],i=L.indexOf(s),P=plan(s),lg=st.log[dkey()];
+  const s=(R?.id&&lessonOf(R.id))||l||L[L.length-1],i=L.indexOf(s),lg=st.log[dkey()];
   const wk=[...'일월화수목금토'];
   return nav()+`<div class="scene">${art}<div class="sign"><div class="board"><h1 lang="ja">${esc(s.n)}</h1><p lang="ja" class="yo">${esc(s.y)}</p><p class="ko">${hanja(s.n)?`한자음 ${esc(hanja(s.n))}<br>`:''}${esc(s.ko)}</p><div class="belt"></div><div class="nb">${J(L[i-1]?esc(L[i-1].n):'始発')}${J(L[i+1]?esc(L[i+1].n):'終点')}</div></div></div></div>
   <div class="w start"><p>${R?`<b>풀던 ${R.kind==='drill'?'복습이':'학습이'} 있어요</b><span class="soft">${R.q.slice(R.i).filter(q=>q.o).length}문제 남았어요</span>`:did?`<b>오늘 ${did}개 역을 지났어요</b><span class="soft">${Math.max(1,Math.round((lg?.s||60)/60))}분 공부했어요. ${l?'더 하고 싶으면 다음 역으로 이어서 가세요.':'노선도에서 새 역을 만들어 보세요.'}</span>`:l?`<b>오늘은 ${i+1}번째 역이에요</b><span class="soft">모두 10문제예요</span>`:`<b>모든 역을 지났어요</b><span class="soft">노선도에서 원하는 주제로 새 역을 만들 수 있어요.</span>`}</p>
-  ${R?`<button class="alt" id="drop" data-a="drop">그만두기</button><button class="go" id="go" data-a="resume">이어서 하기</button>`:did?l?`<button class="alt" id="wkb" data-a="weak">약한 단어 복습</button><button class="go" id="go" data-a="start" data-v="${l.id}">다음 역 가기</button>`:`<button class="go" id="go" data-a="weak">약한 단어 복습</button>`:l?`<button class="go" id="go" data-a="start" data-v="${l.id}">출발하기</button>`:`<button class="go" id="go" data-a="nav" data-v="line">새 역 만들기</button>`}</div>
-  <ol class="w stops">${[['복습',P.rv.length?P.rv.length+'문제':'없음'],['가타카나',P.k+'문제'],['요미가나',P.w+'문제'],['대화',asks(s).length+'문제']].map(([a,b])=>`<li><b>${a}</b><span class="soft">${b}</span></li>`).join('')}</ol>
+  ${R?`<button class="alt" id="drop" data-a="drop">그만두기</button><button class="go" id="go" data-a="resume">이어서 하기</button>`:did?l?`<button class="alt" id="rev" data-a="review">복습 10문제</button><button class="go" id="go" data-a="start" data-v="${l.id}">다음 역 가기</button>`:`<button class="go" id="go" data-a="review">복습 10문제</button>`:l?`${Object.keys(st.items).length?'<button class="alt" id="rev" data-a="review">복습 10문제</button>':''}<button class="go" id="go" data-a="start" data-v="${l.id}">출발하기</button>`:`<button class="alt" id="rev" data-a="review">복습 10문제</button><button class="go" id="go" data-a="nav" data-v="line">새 역 만들기</button>`}</div>
+  <ol class="w stops">${[['가타카나',Math.min(PER,s.k.length)+'문제'],['요미가나',Math.min(PER,s.w.length)+'문제'],['대화',asks(s).length+'문제']].map(([a,b])=>`<li><b>${a}</b><span class="soft">${b}</span></li>`).join('')}</ol>
   ${kana()}
   <div class="band"><div class="w two"><section><h2>최근 7일</h2><div class="week">${[-6,-5,-4,-3,-2,-1,0].map(n=>{const d=new Date();d.setDate(d.getDate()+n);const g=st.log[dkey(n)];return`<div class="${g?'on ':''}${n?'':'td'}">${n?wk[d.getDay()]:'오늘'}<i>${g?Math.max(1,Math.round(g.s/60))+'분':'–'}</i></div>`}).join('')}</div></section>
   <section><h2>지금까지</h2><div class="nums"><p><b>${streak()}일</b>연속 학습</p><p><b>${Object.keys(st.items).length}개</b>배운 단어</p><p><b>${Object.keys(st.done).length}개</b>지난 역</p></div></section></div>${saveNote?`<p class="w msg">${esc(saveNote)}</p>`:''}</div>`}
@@ -298,6 +301,7 @@ async function playAll(){if(playing>=0){hush();playing=-1;render();return}
   for(let i=0;i<l.d.length;i++){playing=i;render();$('#b'+i)?.scrollIntoView({block:'nearest'});const p=say(l.d[i][1]),t=talk;await p;if(t!==talk)return}
   playing=-1;render()}
 const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},start:v=>{begin(makeLesson(lessonOf(v)))},resume:()=>enter(),drop:()=>{sess=null;keep();render()},
+ review:()=>{const k=reviewKeys();if(k.length)begin(makeDrill(k))},
  weak:()=>{const k=weak();if(k.length)begin(makeDrill(k))},quit:()=>go('today'),next,skip:()=>{cur.p=-1;check(null)},
  pick:v=>{if(cur.r!==null)return;cur.p=+v;check(sess.q[sess.i].o[v])},
  ...Object.fromEntries(['kana','kset'].map(k=>[k,v=>{prefs[k]=v;ls.set('prefs',prefs);render()}])),
