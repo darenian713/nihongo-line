@@ -102,7 +102,9 @@ const lessonOf=id=>all().find(l=>l.id===id);
 const alive=s=>s&&Array.isArray(s.q)&&s.i<s.q.length&&s.q.every(q=>(!q.k||dict[q.k])&&(!q.l||lessonOf(q.l))&&(!q.ks||q.ks.every(k=>dict[k])));
 const keep=()=>{ls.set('sess',sess)};
 const tick=()=>{const n=Date.now();if(sess)sess.sec+=Math.min(90,(n-mark)/1000);mark=n};
-function begin(s){sess=s;end=null;keep();enter()}
+let held=ls.get('held');
+const hold=v=>{held=v;ls.set('held',v)};
+function begin(s){if(s.kind==='lesson')hold(null);else if(alive(sess)&&sess.kind==='lesson')hold(sess);sess=s;end=null;keep();enter()}
 function enter(){view='lesson';mark=Date.now();step()}
 function step(){hush();playing=-1;cur={r:null};render();$('main')?.scrollTo(0,0);
   const q=sess.q[sess.i];
@@ -121,6 +123,7 @@ function next(){tick();
   /* 채점 뒤에 넘어가야만 저장: 새로고침하면 풀던 문제부터 */
   sess.i++;if(sess.i<sess.q.length){keep();step()}else finish()}
 const IV=[1,2,4,9,20,45];
+const unhold=()=>{sess=sess?.kind==='drill'&&alive(held)?held:null;hold(null);keep()};
 function finish(){
   hush();const t=dkey(),now=Date.now();
   for(const[k,ok]of Object.entries(sess.res)){const o=st.items[k],early=o&&o.d>t;
@@ -130,7 +133,7 @@ function finish(){
   if(sess.kind==='lesson'){const l=lessonOf(sess.id);for(const k of[...l.k.map(x=>'k:'+x[0]),...l.w.map(x=>'w:'+x[0])])st.items[k]??={b:0,d:dkey(1),t:now,w:0}}
   const g=st.log[t]||{s:0,n:0,ok:0};st.log[t]={s:Math.round(g.s+sess.sec),n:g.n+Math.max(1,sess.n),ok:g.ok+sess.ok};
   if(sess.kind==='lesson')st.done[sess.id]??=t;
-  end={...sess,q:null};sess=null;keep();save();view='end';render();scrollTo(0,0)}
+  end={...sess,q:null};unhold();save();view='end';render();scrollTo(0,0)}
 
 /* ── 화면 ── */
 /* 가나 표: 히라가나로 적고 가타카나는 코드값으로 변환. '_'는 빈칸 */
@@ -151,8 +154,9 @@ function today(){
   const wk=[...'일월화수목금토'];
   return nav()+`<div class="scene">${art}<div class="sign"><div class="board"><h1 lang="ja">${esc(s.n)}</h1><p lang="ja" class="yo">${esc(s.y)}</p><p class="ko">${hanja(s.n)?`한자음 ${esc(hanja(s.n))}<br>`:''}${esc(s.ko)}</p><div class="belt"></div><div class="nb">${J(L[i-1]?esc(L[i-1].n):'始発')}${J(L[i+1]?esc(L[i+1].n):'終点')}</div></div></div></div>
   <div class="w start"><p>${R?`<b>풀던 ${R.kind==='drill'?'복습이':'학습이'} 있어요</b><span class="soft">${R.q.slice(R.i).filter(q=>q.o).length}문제 남았어요</span>`:did?`<b>오늘 ${did}개 역을 지났어요</b><span class="soft">${Math.max(1,Math.round((lg?.s||60)/60))}분 공부했어요. ${l?'더 하고 싶으면 다음 역으로 이어서 가세요.':'노선도에서 새 역을 만들어 보세요.'}</span>`:l?`<b>오늘은 ${i+1}번째 역이에요</b><span class="soft">모두 10문제예요</span>`:`<b>모든 역을 지났어요</b><span class="soft">노선도에서 원하는 주제로 새 역을 만들 수 있어요.</span>`}</p>
-  ${R?`<button class="alt" id="drop" data-a="drop">그만두기</button><button class="go" id="go" data-a="resume">이어서 하기</button>`:did?l?`<button class="alt" id="rev" data-a="review">복습 10문제</button><button class="go" id="go" data-a="start" data-v="${l.id}">다음 역 가기</button>`:`<button class="go" id="go" data-a="review">복습 10문제</button>`:l?`${Object.keys(st.items).length?'<button class="alt" id="rev" data-a="review">복습 10문제</button>':''}<button class="go" id="go" data-a="start" data-v="${l.id}">출발하기</button>`:`<button class="alt" id="rev" data-a="review">복습 10문제</button><button class="go" id="go" data-a="nav" data-v="line">새 역 만들기</button>`}</div>
+  ${R?`<button class="alt" id="drop" data-a="drop">그만두기</button><button class="go" id="go" data-a="resume">이어서 하기</button>`:did?l?`<button class="go" id="go" data-a="start" data-v="${l.id}">다음 역 가기</button>`:`<button class="go" id="go" data-a="nav" data-v="line">새 역 만들기</button>`:l?`<button class="go" id="go" data-a="start" data-v="${l.id}">출발하기</button>`:`<button class="alt" id="rev" data-a="review">복습 10문제</button><button class="go" id="go" data-a="nav" data-v="line">새 역 만들기</button>`}</div>
   <ol class="w stops">${[['가타카나',Math.min(PER,s.k.length)+'문제'],['요미가나',Math.min(PER,s.w.length)+'문제'],['대화',asks(s).length+'문제']].map(([a,b])=>`<li><b>${a}</b><span class="soft">${b}</span></li>`).join('')}</ol>
+  <section class="w rv"><div><h2>복습</h2><p class="soft">${Object.keys(st.items).length?R?.kind==='drill'?'풀던 복습이 있어요. 위에서 이어서 할 수 있어요.':'그동안 배운 단어와 대화에서 섞어서 나와요.'+(R?' 풀던 학습은 그대로 남아요.':''):'첫 역을 마치면 할 수 있어요.'}</p></div><button class="go" id="rev" data-a="review" ${Object.keys(st.items).length?'':'disabled'}>복습 10문제</button></section>
   ${kana()}
   <div class="band"><div class="w two"><section><h2>최근 7일</h2><div class="week">${[-6,-5,-4,-3,-2,-1,0].map(n=>{const d=new Date();d.setDate(d.getDate()+n);const g=st.log[dkey(n)];return`<div class="${g?'on ':''}${n?'':'td'}">${n?wk[d.getDay()]:'오늘'}<i>${g?Math.max(1,Math.round(g.s/60))+'분':'–'}</i></div>`}).join('')}</div></section>
   <section><h2>지금까지</h2><div class="nums"><p><b>${streak()}일</b>연속 학습</p><p><b>${Object.keys(st.items).length}개</b>배운 단어</p><p><b>${Object.keys(st.done).length}개</b>지난 역</p></div></section></div>${saveNote?`<p class="w msg">${esc(saveNote)}</p>`:''}</div>`}
@@ -300,7 +304,7 @@ async function playAll(){if(playing>=0){hush();playing=-1;render();return}
   const l=lessonOf(sess.q[sess.i].l);
   for(let i=0;i<l.d.length;i++){playing=i;render();$('#b'+i)?.scrollIntoView({block:'nearest'});const p=say(l.d[i][1]),t=talk;await p;if(t!==talk)return}
   playing=-1;render()}
-const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},start:v=>{begin(makeLesson(lessonOf(v)))},resume:()=>enter(),drop:()=>{sess=null;keep();render()},
+const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},start:v=>{begin(makeLesson(lessonOf(v)))},resume:()=>enter(),drop:()=>{unhold();render()},
  review:()=>{const k=reviewKeys();if(k.length)begin(makeDrill(k))},
  weak:()=>{const k=weak();if(k.length)begin(makeDrill(k))},quit:()=>go('today'),next,skip:()=>{cur.p=-1;check(null)},
  pick:v=>{if(cur.r!==null)return;cur.p=+v;check(sess.q[sess.i].o[v])},
