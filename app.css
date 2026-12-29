@@ -112,3 +112,12 @@ main{flex:1;overflow-y:auto;display:grid;grid-template-columns:minmax(0,1fr)}
 .seg button{flex:1;padding:8px 6px}.seg button[aria-pressed=true]{background:var(--btn);color:var(--btnt);font-weight:700}
 .kt{display:grid;gap:6px;margin-top:12px}.kt button{border:2px solid var(--line);padding:4px 2px;line-height:1.25}.kt button:hover{border-color:var(--ok)}
 .kt span{display:block;font-size:26px}.kt small{font-size:14px;color:var(--soft)}
+.hj{font-size:14px;color:var(--orink);font-weight:600;white-space:nowrap}
+.star svg{fill:none}.star[aria-pressed=true]{color:var(--orink)}.star[aria-pressed=true] svg{fill:currentColor}.mute .say.star{display:inline-grid}
+.wd details{flex:1}.wd summary{cursor:pointer;list-style:none;min-height:44px}.wd summary::-webkit-details-marker{display:none}.wd summary:focus-visible{outline:3px solid var(--ok)}
+.wd{align-items:flex-start}.wd .lv{margin-top:5px}.lv i{height:7px;width:16px}
+.more{font-size:15px;padding:8px 0 6px}.more p+p{margin-top:6px}.wd .more [lang=ja]{font-size:17px}.wd .more .ex{font-size:19px;line-height:1.9}.ex mark{background:none;color:var(--orink)}
+.rec section{margin-top:36px}h3{font-size:17px;margin:20px 0 4px}.fx{color:var(--ok);font-weight:600}
+.days{list-style:none;margin:10px 0 0;padding:0}.days li{display:grid;grid-template-columns:5.500em minmax(0,1fr) 96px 3em;gap:4px 12px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.days li>:last-child{text-align:right}
+.bar{height:10px;background:var(--line);border-radius:5px}.bar i{display:block;height:100%;background:var(--or);border-radius:5px}
+@media(max-width:640px){nav button{padding:8px 4px}.days li{grid-template-columns:5.500em minmax(0,1fr) 3em}.days .soft{grid-column:1/-1;grid-row:2}}
