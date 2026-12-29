@@ -46,7 +46,8 @@ const syn=window.speechSynthesis;
 const pick=()=>{const v=(syn?.getVoices()||[]).filter(v=>/^ja/i.test(v.lang));voice=v.find(v=>/Kyoko|Google|Nanami|O-ren/.test(v.name))||v[0]||null;mute()};
 const mute=()=>document.documentElement.classList.toggle('mute',!voice&&!tts);
 try{pick();syn?.addEventListener?.('voiceschanged',pick)}catch{}mute();
-const hush=()=>{talk++;try{syn?.cancel()}catch{}try{tts?.stop()}catch{}};
+let au=null; /* 내 녹음 재생용 */
+const hush=()=>{talk++;try{syn?.cancel()}catch{}try{tts?.stop()}catch{}au?.pause()};
 async function say(text,rate=1){
   hush();text=plain(text);
   if(voice)return new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang='ja-JP';u.rate=rate*.95;u.onend=u.onerror=r;setTimeout(r,2500+text.length*400);syn.speak(u)});
@@ -153,7 +154,7 @@ function today(){
   <div class="band"><div class="w two"><section><h2>최근 7일</h2><div class="week">${[-6,-5,-4,-3,-2,-1,0].map(n=>{const d=new Date();d.setDate(d.getDate()+n);const g=st.log[dkey(n)];return`<div class="${g?'on ':''}${n?'':'td'}">${n?wk[d.getDay()]:'오늘'}<i>${g?Math.max(1,Math.round(g.s/60))+'분':'–'}</i></div>`}).join('')}</div></section>
   <section><h2>지금까지</h2><div class="nums"><p><b>${streak()}일</b>연속 학습</p><p><b>${Object.keys(st.items).length}개</b>배운 단어</p><p><b>${Object.keys(st.done).length}개</b>지난 역</p></div></section></div>${saveNote?`<p class="w msg">${esc(saveNote)}</p>`:''}</div>`}
 function line(){const nx=nextL();
-  return nav()+`<div class="w page"><h2>노선도</h2><p class="soft">역을 누르면 바로 학습해요. 지난 역도 다시 갈 수 있어요.</p><ol class="route">${all().map(l=>{const d=st.done[l.id];return`<li class="${d?'dn':l===nx?'nx':''}"><button id="r-${esc(l.id)}" data-a="start" data-v="${esc(l.id)}">${J(esc(l.n))}<span>${esc(l.ko)}</span><span class="soft">${d?+d.slice(5,7)+'월 '+ +d.slice(8)+'일 완료':l===nx?'다음 역':''}</span></button></li>`}).join('')}</ol>
+  return nav()+`<div class="w page"><h2>노선도</h2><p class="soft">역을 누르면 바로 학습해요. 오른쪽 대화 버튼은 말하기 연습이에요.</p><ol class="route">${all().map(l=>{const d=st.done[l.id];return`<li class="${d?'dn':l===nx?'nx':''}"><button id="r-${esc(l.id)}" data-a="start" data-v="${esc(l.id)}">${J(esc(l.n))}<span>${esc(l.ko)}</span><span class="soft">${d?+d.slice(5,7)+'월 '+ +d.slice(8)+'일 완료':l===nx?'다음 역':''}</span></button><button class="alt talk" id="rt-${esc(l.id)}" data-a="role" data-v="${esc(l.id)}" aria-label="${esc(l.ko)} 대화 연습">대화</button></li>`}).join('')}</ol>
   <form id="gen"><h2>원하는 주제로 새 역 만들기</h2><p class="soft">Claude가 자주 틀린 단어를 참고해 같은 구성의 하루치를 만들어요. 자동 생성이라 드물게 틀린 읽기가 있을 수 있어요.</p>${sample===null?'<p class="msg">지금 보는 환경에서는 새 역을 만들 수 없어요. claude.ai에 로그인해서 열어 주세요.</p>':`<div><input id="topic" maxlength="80" aria-label="주제" placeholder="예: 거래처와 화상 회의, 온천 여행" value="${esc(topic)}" ${busy?'disabled':''}><button class="go" id="mk" ${busy||!sample?'disabled':''}>${busy?'만드는 중…':sample?'만들기':'준비 중…'}</button></div>`}${gerr?`<p class="msg">${esc(gerr)}</p>`:''}</form></div>`}
 /* 단어 한 줄. 누르면 한자 훈음, 예문, 같은 한자를 쓰는 단어가 펼쳐짐 */
 function row(k,i,tail=''){
@@ -185,7 +186,7 @@ function body(q){const e=q.k&&dict[q.k],x=e?.x,l=q.l&&lessonOf(q.l);
   if(q.t==='list')return`<h2>오늘의 ${q.s}</h2><p class="soft">소리 내어 한 번씩 읽어 보세요.</p><div>${q.ks.map((k,i)=>{const{t,x}=dict[k];return`<div class="li"><div>${t==='w'?`<ruby lang="ja">${esc(x[0])}<rt>${esc(x[1])}</rt></ruby>`:J(esc(x[0]))}<br>${esc(t==='w'?x[2]:x[1])}${t==='w'&&hj(x[0])?'<br>'+hj(x[0]):''}${t==='k'&&x[2]?`<br><span class="soft">${esc(x[2])}</span>`:''}</div>${sayB(sound(k),i)}${starB(k,i)}</div>`}).join('')}</div>`;
   if(q.t==='mean')return`<h2>무슨 뜻일까요?</h2><p class="big" lang="ja">${esc(x[0])}</p>${optsH(q)}`;
   if(q.t==='read')return`<h2>밑줄 친 단어는 어떻게 읽나요?</h2><div>${senH(x)}${base(x)}</div>${cur.r===null?'':`<p class="c">${esc(x[4])}</p>`}${optsH(q,1)}`;
-  if(q.t==='all')return`<h2>대화 전체를 이어서 읽어 보세요</h2><p class="ply"><button class="alt" id="play" data-a="play">${playing<0?'처음부터 듣기':'멈추기'}</button></p><div class="chat">${l.d.map((d,i)=>bub(l,d,i)).join('')}</div><div class="tip">${J(esc(l.pt[0]))}<p>${esc(l.pt[1])}</p></div>`;
+  if(q.t==='all')return`<h2>대화 전체를 이어서 읽어 보세요</h2><p class="ply"><button class="alt" id="play" data-a="play">${playing<0?'처음부터 듣기':'멈추기'}</button></p><p><button class="go" id="rp" data-a="role" data-v="${esc(l.id)}">직접 대화해 보기</button></p><div class="chat">${l.d.map((d,i)=>bub(l,d,i)).join('')}</div><div class="tip">${J(esc(l.pt[0]))}<p>${esc(l.pt[1])}</p></div>`;
   const past=l.d.slice(0,q.i).map((d,i)=>bub(l,d,i)).join(''),d=l.d[q.i];
   if(q.t==='hear')return`<div class="chat">${past}${bub(l,d,q.i)}</div>`;
   return`<div class="chat">${past}<div class="bub ${d[0]?'me':''} now"><div>${J(ruby(d[1]))}</div></div></div><div><h2>무슨 뜻일까요?</h2></div>${optsH(q).replace('opts','opts one')}`}
@@ -199,11 +200,11 @@ const lesson=()=>{const q=sess.q[sess.i];return`<div class="les ${prefs.furi?'':
 const ending=()=>{const bad=Object.entries({...end.res,...end.lr}).filter(e=>!e[1]).map(e=>e[0]),l=end.id&&lessonOf(end.id),nx=l&&nextL();
   return`<div class="scene">${art}<div class="sign"><div class="board"><h1 lang="ja">${l?esc(l.n):'復習'}</h1><p lang="ja" class="yo">${l?esc(l.y):'ふくしゅう'}</p><p class="ko">${l?'도착했어요':'복습을 마쳤어요'}</p><div class="belt"></div><div class="nb"><span>${Math.max(1,Math.round(end.sec/60))}분</span><span>정답률 ${end.n?Math.round(end.ok/end.n*100):100}%</span></div></div></div></div><div class="w start"><p><b>${streak()}일 연속으로 공부했어요</b><span class="soft">${bad.length?'틀린 문제는 기록에 모아 두었어요.':'틀린 단어가 없어요. 간격을 두고 다시 확인할게요.'}</span></p>${nx?`<button class="alt" id="fin" data-a="nav" data-v="today">오늘은 그만</button><button class="go" id="go" data-a="start" data-v="${esc(nx.id)}">다음 역 가기</button>`:'<button class="go" id="go" data-a="nav" data-v="today">완료</button>'}</div><div class="w page" style="padding-top:0"><div class="words">${bad.map((k,i)=>row(k,i)).join('')}</div></div>`};
 function render(){const f=document.activeElement?.id,m=$('main')?.scrollTop;
-  app.style.height=view==='lesson'?'100%':'';
-  app.innerHTML=({today,line,words,record,lesson,end:ending})[view]();
+  app.style.height=view==='lesson'||view==='role'?'100%':'';
+  app.innerHTML=({today,line,words,record,lesson,role,end:ending})[view]();
   if(m&&$('main'))$('main').scrollTop=m;
   if(f)document.getElementById(f)?.focus({preventScroll:true})}
-const refresh=()=>{if(view!=='lesson'&&!/^(topic|find)$/.test(document.activeElement?.id||''))render()};
+const refresh=()=>{if(view!=='lesson'&&view!=='role'&&!/^(topic|find)$/.test(document.activeElement?.id||''))render()};
 
 /* ── 새 역 만들기 ── */
 let sample,topic='';
@@ -228,8 +229,70 @@ ${wk.length?'학습자가 자주 틀리는 단어이니 대화에 자연스러�
   }catch(e){gerr=e?.code==='not_granted'?'Claude 사용을 허용해야 만들 수 있어요.':e?.code==='rate_limited'?'요청이 많아요. 잠시 뒤에 다시 해 주세요.':'이번에는 제대로 만들어지지 않았어요. 다시 시도해 주세요.'}
   busy=false;if(view==='line')render()}
 
+/* ── 역할 대화: 상대 대사는 앱이 읽고, 내 대사는 녹음. 녹음은 메모리에만 두고 나가면 지움 ── */
+let rp=null, mic=null, ac=null, meter=0;
+const wait=ms=>new Promise(f=>setTimeout(f,ms));
+const micOff=()=>{clearInterval(meter);const m=mic;mic=null;if(!m)return;m.drop=true;try{if(m.rec.state!=='inactive')m.rec.stop()}catch{}m.s.getTracks().forEach(t=>t.stop())};
+const clipsClear=()=>{if(rp){Object.values(rp.clips).forEach(u=>URL.revokeObjectURL(u));rp.clips={}}};
+const roleEnd=()=>{micOff();clipsClear();if(rp)rp.tok++;rp=null;ac?.suspend?.().catch(()=>{})};
+function roleOpen(id,back){if(sess&&view==='lesson'){tick();keep()}hush();playing=-1;
+  rp={id,back,me:prefs.me??1,hide:!!prefs.hide,i:-1,phase:'ready',clips:{},tok:0,peek:false,rec:false,err:''};view='role';render()}
+const MIC={audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}};
+async function roleStart(){const R=rp,t=++R.tok;clipsClear();R.err='';R.nomic=false;R.phase='wait';render();
+  /* 버튼을 누른 순간에 소리와 마이크를 준비해야 폰에서 막히지 않음 */
+  au??=new Audio();au.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';au.play().catch(()=>{});
+  try{ac??=new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch{}
+  try{if(!window.MediaRecorder)throw 0;const s=await navigator.mediaDevices.getUserMedia(MIC);s.getTracks().forEach(x=>x.stop())}
+  catch(e){R.nomic=true;R.err=e?.name==='NotAllowedError'?'마이크가 허용되지 않아 녹음 없이 진행해요. 소리 내어 말한 뒤 버튼을 누르세요. 녹음하려면 폰이나 브라우저 설정에서 마이크를 허용해 주세요.':'마이크를 쓸 수 없어 녹음 없이 진행해요. 소리 내어 말한 뒤 버튼을 누르세요.'}
+  if(rp!==R||R.tok!==t)return;R.i=0;turn()}
+const roleDown=()=>{const m=$('main');if(m)m.scrollTop=m.scrollHeight};
+async function turn(){const R=rp,t=++R.tok,l=lessonOf(R.id),ok=()=>rp===R&&R.tok===t;micOff();R.peek=false;R.rec=false;
+  if(R.i>=l.d.length){R.phase='done';render();return}
+  const d=l.d[R.i];
+  if(d[0]!==R.me){R.phase='talk';render();roleDown();
+    await Promise.all([say(d[1]),wait(voice||tts?600:1200+plain(d[1]).length*110)]);if(!ok())return;
+    await wait(200);if(!ok())return;R.i++;return turn()}
+  R.phase='listen';render();roleDown();
+  if(R.nomic)return;
+  let s;try{s=await navigator.mediaDevices.getUserMedia(MIC)}catch{if(ok()){R.nomic=true;R.err='마이크가 끊겨 녹음 없이 진행해요.';render();roleDown()}return}
+  if(!ok()){s.getTracks().forEach(x=>x.stop());return}
+  const rec=new MediaRecorder(s),m=mic={s,rec,drop:false},parts=[],i=R.i;
+  rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+  rec.onstop=()=>{if(m.drop||!ok())return;clearInterval(meter);mic=null;s.getTracks().forEach(x=>x.stop());
+    if(parts.length){if(R.clips[i])URL.revokeObjectURL(R.clips[i]);R.clips[i]=URL.createObjectURL(new Blob(parts,{type:rec.mimeType}))}R.i++;turn()};
+  rec.start();R.rec=true;render();roleDown();
+  /* 말을 시작한 뒤 1.5초 조용하면 저절로 다음 줄로. 최대 30초 */
+  let an=null,buf;try{await ac.resume();an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(s).connect(an);buf=new Uint8Array(an.fftSize)}catch{an=null}
+  if(mic!==m)return;
+  const t0=Date.now();let peak=0,spoke=0,last=t0;
+  meter=setInterval(()=>{const n=Date.now();if(n-t0>30000)return roleDone();if(!an)return;
+    an.getByteTimeDomainData(buf);let q=0;for(const v of buf)q+=((v-128)/128)**2;const v=Math.sqrt(q/buf.length);
+    const b=$('#lvl');if(b)b.style.width=Math.min(100,v*400)+'%';
+    peak=Math.max(peak,v);if(v>Math.max(.02,peak*.2)){spoke+=60;last=n}
+    if(spoke>240&&n-last>1500)roleDone()},60)}
+function roleDone(){if(!rp||rp.phase!=='listen')return;
+  if(mic){if(mic.rec.state!=='inactive')mic.rec.stop()}else if(rp.nomic){rp.i++;turn()}}
+const playClip=u=>new Promise(f=>{au??=new Audio();au.onended=au.onerror=au.onpause=f;au.src=u;au.play().catch(f)});
+async function roleReplay(){const R=rp;if(R.phase==='replay'){R.tok++;hush();R.phase='done';R.i=lessonOf(R.id).d.length;render();return}
+  const l=lessonOf(R.id),t=++R.tok;hush();R.phase='replay';
+  for(R.i=0;R.i<l.d.length;R.i++){render();$('#b'+R.i)?.scrollIntoView({block:'center'});
+    await(R.clips[R.i]?playClip(R.clips[R.i]):say(l.d[R.i][1]));if(rp!==R||R.tok!==t)return;await wait(250);if(rp!==R||R.tok!==t)return}
+  R.phase='done';render()}
+function role(){const R=rp,l=lessonOf(R.id),you=esc(l.who||'상대'),n=R.phase==='ready'||R.phase==='wait';
+  const top=`<div class="top"><button id="rq" data-a="roleQuit">나가기</button><b style="margin:auto">${esc(l.ko)}</b>${n?'<span style="width:58px"></span>':`<button id="pf" data-a="pref" data-v="furi" aria-pressed="${prefs.furi}">후리가나</button><button id="pk" data-a="pref" data-v="ko" aria-pressed="${prefs.ko}">해석</button>`}</div>`;
+  if(n)return`<div class="les">${top}<main><div class="st"><h2>직접 대화해 보세요</h2><p>상대 대사는 앱이 읽어 줘요. 내 차례가 되면 소리 내어 말하세요. 말을 마치면 저절로 다음 줄로 넘어가요.</p><div><b>내가 맡을 역할</b>${`<div class="seg">${[[1,'나'],[0,you]].map(([v,t])=>`<button id="me${v}" data-a="me" data-v="${v}" aria-pressed="${R.me===v}">${t}</button>`).join('')}</div>`}</div><div><b>내 대사</b><div class="seg">${[[0,'보면서 말하기'],[1,'해석만 보고 말하기']].map(([v,t])=>`<button id="hd${v}" data-a="hide" data-v="${v}" aria-pressed="${+R.hide===v}">${t}</button>`).join('')}</div></div><p class="soft">녹음은 저장하지 않아요. 이 화면을 나가면 사라져요.</p></div></main><div class="foot"><button class="go" id="rgo" data-a="roleStart" ${R.phase==='wait'?'disabled':''}>${R.phase==='wait'?'마이크 준비 중…':'대화 시작'}</button></div></div>`;
+  const fin=R.phase==='done'||R.phase==='replay',upto=fin?l.d.length:R.i+1;
+  const chat=l.d.slice(0,upto).map((d,i)=>{const m=d[0]===R.me,now=i===R.i&&R.phase!=='done',cover=m&&now&&R.phase==='listen'&&R.hide&&!R.peek;
+    return`<div class="bub ${m?'me':''} ${now?'now':''}" id="b${i}"><div>${cover?`<b>${esc(d[2])}</b>`:`${J(ruby(d[1]))}${prefs.ko?`<small>${esc(d[2])}</small>`:''}`}</div>${fin&&R.phase==='done'?(m&&R.clips[i]?`<button class="alt mine" id="cl${i}" data-a="clip" data-v="${i}">내 목소리</button>`:'')+sayB(d[1],i):''}</div>`}).join('');
+  const has=Object.keys(R.clips).length;
+  const f=R.phase==='listen'?`<div class="foot rec-on"><div><b>${R.rec?'듣고 있어요. 말하세요':R.nomic?'내 차례예요. 말하세요':'마이크를 켜는 중…'}</b>${R.rec?'<div class="bar"><i id="lvl"></i></div>':''}</div>${R.hide&&!R.peek?'<button class="alt" id="pe" data-a="peek">대사 보기</button>':''}${R.rec?'<button class="alt" id="ag" data-a="again">다시</button>':''}<button class="go" id="dn" data-a="said" ${R.rec||R.nomic?'':'disabled'}>다 말했어요</button></div>`
+   :R.phase==='talk'?`<div class="foot"><div class="soft">${l.d[R.i][0]?'나':you} 차례예요. 들어 보세요.</div></div>`
+   :`<div class="foot">${R.phase==='done'?'<button class="alt" id="rre" data-a="roleAgain">다시 하기</button>':''}<button class="go" id="rpl" data-a="replay">${R.phase==='replay'?'멈추기':has?'내 대화 들어 보기':'대화 전체 듣기'}</button></div>`;
+  return`<div class="les ${prefs.furi?'':'nofuri'}">${top}<main><div class="st">${R.err?`<p class="msg">${esc(R.err)}</p>`:''}${R.phase==='done'?`<h2>대화를 마쳤어요</h2>`:''}<div class="chat">${chat}</div></div></main>${f}</div>`}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&rp&&!['ready','done'].includes(rp.phase)){const p=rp.phase;rp.tok++;micOff();hush();rp.phase=p==='replay'?'done':'ready';render()}});
+
 /* ── 입력 ── */
-const go=v=>{if(sess&&view==='lesson'){tick();keep()}hush();view=v;try{history.replaceState(null,'','#'+v)}catch{}render();scrollTo(0,0)};
+const go=v=>{if(sess&&view==='lesson'){tick();keep()}roleEnd();hush();view=v;try{history.replaceState(null,'','#'+v)}catch{}render();scrollTo(0,0)};
 async function playAll(){if(playing>=0){hush();playing=-1;render();return}
   const l=lessonOf(sess.q[sess.i].l);
   for(let i=0;i<l.d.length;i++){playing=i;render();$('#b'+i)?.scrollIntoView({block:'nearest'});const p=say(l.d[i][1]),t=talk;await p;if(t!==talk)return}
@@ -240,6 +303,9 @@ const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},star
  ...Object.fromEntries(['kana','kset'].map(k=>[k,v=>{prefs[k]=v;ls.set('prefs',prefs);render()}])),
  redo:()=>{const k=wrongs().slice(0,10).map(x=>x.k);if(k.length)begin(makeDrill(k))},more:()=>{more=true;render()},
  star:v=>{const on=!st.star[v]?.on;st.star[v]={on,t:Date.now()};save();for(const b of document.querySelectorAll('.star'))if(b.dataset.v===v)b.setAttribute('aria-pressed',on);$('#live').textContent=on?'더 볼 단어에 담았어요':'더 볼 단어에서 뺐어요'},
+ role:v=>roleOpen(v,view),roleQuit:()=>{const b=rp.back;roleEnd();hush();if(b==='lesson'&&sess){view='lesson';mark=Date.now();cur={r:null};render()}else go('line')},
+ roleStart,roleAgain:()=>{hush();clipsClear();rp.phase='ready';rp.i=-1;render()},said:roleDone,replay:roleReplay,again:()=>{micOff();turn()},peek:()=>{rp.peek=true;render()},
+ me:v=>{rp.me=prefs.me=+v;ls.set('prefs',prefs);render()},hide:v=>{rp.hide=!!+v;prefs.hide=rp.hide;ls.set('prefs',prefs);render()},clip:v=>{hush();playClip(rp.clips[v])},
  pref:v=>{prefs[v]=!prefs[v];ls.set('prefs',prefs);if(v==='auto'&&!prefs.auto)hush();render()},play:playAll};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)A[b.dataset.a](b.dataset.v)});
 document.addEventListener('submit',e=>{e.preventDefault();generate()});
@@ -250,17 +316,17 @@ document.addEventListener('keydown',e=>{if(view!=='lesson'||e.ctrlKey||e.metaKey
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(['today','line','words','record'].includes(h)&&h!==view)go(h)});
 
 if(alive(sess)){sess=trim(sess);keep()}else sess=null;
-const boot=d=>{const h=location.hash.slice(1);if(d?.topic)topic=d.topic;if(d?.view==='lesson'&&sess)enter();else{view=['line','words','record'].includes(h)?h:'today';render()}};
-const hot=window.claude?.hot;hot?.snapshot?.(()=>({view,topic}));
+const boot=d=>{const h=location.hash.slice(1);if(d?.topic)topic=d.topic;if(d?.view==='lesson'&&sess)enter();else if(d?.view==='role'&&lessonOf(d.role))roleOpen(d.role,'line');else{view=['line','words','record'].includes(h)?h:'today';render()}};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({view,topic,role:rp?.id}));
 if(hot?.ready)hot.ready(boot);else boot(hot?.data);
 
 /* 홈 화면에 설치한 앱이 옛 파일에 머물지 않게, 열거나 다시 볼 때 새 버전을 확인 (claude.ai에서는 자체 갱신되므로 제외).
    배포할 때 index.html의 ?v= 와 version.json의 v를 같은 값으로 올릴 것 */
 const VER=new URLSearchParams((document.querySelector('script[src^="app.js"]')?.src||'').split('?')[1]).get('v');
 async function update(){
-  if(window.claude||!VER||!location.protocol.startsWith('http')||view==='lesson')return;
+  if(window.claude||!VER||!location.protocol.startsWith('http')||view==='lesson'||view==='role')return;
   try{const{v}=await(await fetch('version.json?t='+Date.now(),{cache:'no-store'})).json();
-    if(!v||v===VER||view==='lesson'||sessionStorage.getItem('hana.up')===v)return;
+    if(!v||v===VER||view==='lesson'||view==='role'||sessionStorage.getItem('hana.up')===v)return;
     sessionStorage.setItem('hana.up',v);location.replace(location.pathname+'?u='+encodeURIComponent(v)+location.hash)}catch{}}
 update();document.addEventListener('visibilitychange',()=>{if(!document.hidden)update()});
 
