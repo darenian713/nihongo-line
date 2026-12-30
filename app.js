@@ -51,16 +51,25 @@ let cut=0; /* 직전 음성을 끊은 시각. 끊자마자 말하면 첫소리�
 let au=null; /* 내 녹음 재생용 */
 const hush=()=>{talk++;try{if(syn?.speaking||syn?.pending){syn.cancel();cut=Date.now()}}catch{}try{tts?.stop()}catch{}au?.pause()};
 /* 대화 빠르기. 단어 발음은 늘 .95 */
-const SPD={slow:['천천히',.9],mid:['보통',1.05],real:['실제 속도',1.25]};
+const SPD={slow:['천천히',.9,.78],mid:['보통',1.05,.9],real:['실제 속도',1.25,1]};
 /* 대화 목소리. 섞어서: 두 사람을 남녀로 나누고, 역마다 상대의 성별을 번갈아 바꿈 */
 const SEX={mix:['남녀 섞어서'],f:['여자'],m:['남자']};
 const isMan=(l,who)=>prefs.sex==='m'||prefs.sex!=='f'&&(all().findIndex(x=>x.id===l.id)%2===0)===(who===0);
-const sayL=(l,i,lead)=>say(l.d[i][1],(SPD[prefs.spd]||SPD.real)[1],lead,isMan(l,l.d[i][0]));
+/* 남자 대사: voice/<역>.json 에 줄마다 녹음된 mp3(base64). 파일이 없으면 기기 음성으로 */
+let pack={id:null,p:null};
+const men=l=>{if(pack.id!==l.id){pack.p?.then(o=>o&&Object.values(o).forEach(u=>URL.revokeObjectURL(u)));
+  pack={id:l.id,p:LESSONS.includes(l)?fetch('voice/'+l.id+'.json').then(r=>r.ok?r.json():null).then(o=>o&&Object.fromEntries(Object.entries(o).map(([k,b])=>[k,URL.createObjectURL(new Blob([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],{type:'audio/mpeg'}))]))).catch(()=>{if(pack.id===l.id)pack.id=null;return null}):Promise.resolve(null)}}
+  return pack.p};
+const ready=l=>{if(prefs.sex!=='f')men(l)};
+async function sayL(l,i,lead){const[,rate,mr]=SPD[prefs.spd]||SPD.real,m=isMan(l,l.d[i][0]);
+  hush();if(m){const t=talk,o=await men(l);if(t!==talk)return;if(o?.[i]&&await playClip(o[i],mr)!==false)return;if(t!==talk)return}
+  return speak(l.d[i][1],rate,lead,m)}
 const spdSeg=()=>`<div><b>말 빠르기</b>${seg('spd',Object.entries(SPD).map(([k,v])=>[k,v[0]]))}</div><div><b>목소리</b>${seg('sex',Object.entries(SEX).map(([k,v])=>[k,v[0]]))}</div>`;
-async function say(text,rate=.95,lead=false,male=false){
-  hush();text=plain(text);
+const say=(...a)=>{hush();return speak(...a)};
+async function speak(text,rate=.95,lead=false,male=false){
+  text=plain(text);
   if(Date.now()-cut<120){const t=talk;await new Promise(f=>setTimeout(f,120));if(t!==talk)return}
-  if(voice)return new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.voice=male&&man||voice;/* 남자 음성이 없는 기기에서는 높이를 낮춤 */u.pitch=male&&!man?.6:1;u.lang='ja-JP';u.rate=rate;u.onend=u.onerror=r;setTimeout(r,2500+text.length*400);
+  if(voice)return new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.voice=male&&man||voice;u.lang='ja-JP';u.rate=rate;u.onend=u.onerror=r;setTimeout(r,2500+text.length*400);
     /* 소리 없는 짧은 말을 먼저 흘려서, 잘리더라도 그쪽이 잘리게 함 */
     if(lead){const z=new SpeechSynthesisUtterance('ん');z.voice=voice;z.lang='ja-JP';z.volume=0;syn.speak(z)}
     syn.speak(u)});
@@ -119,7 +128,7 @@ let held=ls.get('held');
 const hold=v=>{held=v;ls.set('held',v)};
 function begin(s){if(s.kind==='lesson')hold(null);else if(alive(sess)&&sess.kind==='lesson')hold(sess);sess=s;end=null;keep();enter()}
 function enter(){view='lesson';mark=Date.now();step()}
-function step(){hush();playing=-1;cur={r:null};render();$('main')?.scrollTo(0,0);
+function step(){hush();playing=-1;{const q=sess.q[sess.i];if(q.l)ready(lessonOf(q.l))}cur={r:null};render();$('main')?.scrollTo(0,0);
   const q=sess.q[sess.i];
   if(q.t==='hear'||q.t==='line'){const m=$('main');m.scrollTop=m.scrollHeight}
   if(!prefs.auto)return;
@@ -260,13 +269,13 @@ const settle=()=>wait(Math.max(150,700-(Date.now()-freed)));
 const micOff=()=>{clearInterval(meter);const m=mic;mic=null;if(!m)return;freed=Date.now();m.drop=true;try{if(m.rec.state!=='inactive')m.rec.stop()}catch{}m.s.getTracks().forEach(t=>t.stop())};
 const clipsClear=()=>{if(rp){Object.values(rp.clips).forEach(u=>URL.revokeObjectURL(u));rp.clips={}}};
 const roleEnd=()=>{micOff();clipsClear();if(rp)rp.tok++;rp=null;try{hum?.stop()}catch{}hum=null;ac?.suspend?.().catch(()=>{})};
-function roleOpen(id,back){if(sess&&view==='lesson'){tick();keep()}hush();playing=-1;
+function roleOpen(id,back){if(sess&&view==='lesson'){tick();keep()}hush();playing=-1;ready(lessonOf(id));
   rp={id,back,me:prefs.me??1,hide:!!prefs.hide,i:-1,phase:'ready',clips:{},tok:0,peek:false,rec:false,err:''};view='role';render()}
 /* 에코 제거를 켜면 폰이 통화 상태로 바뀌어 다음 음성의 첫소리가 잘림. 녹음 중에는 앱이 말하지 않으므로 필요 없음 */
 const MIC={audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true}};
 async function roleStart(){const R=rp,t=++R.tok;clipsClear();R.err='';R.nomic=false;R.phase='wait';render();
   /* 버튼을 누른 순간에 소리와 마이크를 준비해야 폰에서 막히지 않음 */
-  au??=new Audio();au.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';au.play().catch(()=>{});
+  au??=new Audio();au.src=HUSH;au.play().catch(()=>{});
   try{ac??=new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch{}
   try{if(!window.MediaRecorder)throw 0;const s=await navigator.mediaDevices.getUserMedia(MIC);s.getTracks().forEach(x=>x.stop());freed=Date.now()}
   catch(e){R.nomic=true;R.err=e?.name==='NotAllowedError'?'마이크가 허용되지 않아 녹음 없이 진행해요. 소리 내어 말한 뒤 버튼을 누르세요. 녹음하려면 폰이나 브라우저 설정에서 마이크를 허용해 주세요.':'마이크를 쓸 수 없어 녹음 없이 진행해요. 소리 내어 말한 뒤 버튼을 누르세요.'}
@@ -298,7 +307,13 @@ async function turn(){const R=rp,t=++R.tok,l=lessonOf(R.id),ok=()=>rp===R&&R.tok
     if(spoke>240&&n-last>(prefs.spd==='real'?1200:1500))roleDone()},60)}
 function roleDone(){if(!rp||rp.phase!=='listen')return;
   if(mic){if(mic.rec.state!=='inactive')mic.rec.stop()}else if(rp.nomic){rp.i++;turn()}}
-const playClip=u=>new Promise(f=>{au??=new Audio();au.onended=au.onerror=au.onpause=f;au.src=u;au.play().catch(f)});
+/* 재생이 끝나거나 멈추면 true, 재생을 못 하면 false. 앞 소리의 끝 신호에 속지 않게 재생이 시작된 뒤의 신호만 받음 */
+const playClip=(u,rate=1)=>new Promise(f=>{au??=new Audio();let on=false;
+  au.onplaying=()=>{on=true};au.onended=au.onpause=()=>{if(on)f(true)};au.onerror=()=>f(false);
+  au.src=u;au.defaultPlaybackRate=au.playbackRate=rate;au.preservesPitch=true;au.play().catch(()=>f(false));setTimeout(()=>f(true),40000)});
+/* 폰에서는 사용자가 누른 순간에 한 번 재생해 두어야 이후 소리가 막히지 않음 */
+const HUSH='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+document.addEventListener('click',()=>{if(!au){au=new Audio(HUSH);au.play().catch(()=>{})}},{capture:true});
 async function roleReplay(){const R=rp;if(R.phase==='replay'){R.tok++;hush();R.phase='done';R.i=lessonOf(R.id).d.length;render();return}
   const l=lessonOf(R.id),t=++R.tok;hush();awake();R.phase='replay';render();await settle();if(rp!==R||R.tok!==t)return;
   for(R.i=0;R.i<l.d.length;R.i++){render();$('#b'+R.i)?.scrollIntoView({block:'center'});
@@ -328,7 +343,7 @@ const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},star
  review:()=>{const k=reviewKeys();if(k.length)begin(makeDrill(k))},
  weak:()=>{const k=weak();if(k.length)begin(makeDrill(k))},quit:()=>go('today'),next,skip:()=>{cur.p=-1;check(null)},
  pick:v=>{if(cur.r!==null)return;cur.p=+v;check(sess.q[sess.i].o[v])},
- ...Object.fromEntries(['kana','kset','spd','sex'].map(k=>[k,v=>{prefs[k]=v;ls.set('prefs',prefs);render()}])),
+ ...Object.fromEntries(['kana','kset','spd','sex'].map(k=>[k,v=>{prefs[k]=v;ls.set('prefs',prefs);if(k==='sex'&&pack.id===null&&rp)ready(lessonOf(rp.id));render()}])),
  redo:()=>{const k=wrongs().slice(0,10).map(x=>x.k);if(k.length)begin(makeDrill(k))},more:()=>{more=true;render()},
  star:v=>{const on=!st.star[v]?.on;st.star[v]={on,t:Date.now()};save();for(const b of document.querySelectorAll('.star'))if(b.dataset.v===v)b.setAttribute('aria-pressed',on);$('#live').textContent=on?'더 볼 단어에 담았어요':'더 볼 단어에서 뺐어요'},
  role:v=>roleOpen(v,view),roleQuit:()=>{const b=rp.back;roleEnd();hush();if(b==='lesson'&&sess){view='lesson';mark=Date.now();cur={r:null};render()}else go('line')},
