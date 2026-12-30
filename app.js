@@ -51,12 +51,15 @@ let au=null; /* 내 녹음 재생용 */
 const hush=()=>{talk++;try{if(syn?.speaking||syn?.pending){syn.cancel();cut=Date.now()}}catch{}try{tts?.stop()}catch{}au?.pause()};
 /* 대화 빠르기. 단어 발음은 늘 .95 */
 const SPD={slow:['천천히',.9],mid:['보통',1.05],real:['실제 속도',1.25]};
-const sayD=t=>say(t,(SPD[prefs.spd]||SPD.real)[1]);
+const sayD=(t,lead)=>say(t,(SPD[prefs.spd]||SPD.real)[1],lead);
 const spdSeg=()=>`<div><b>말 빠르기</b>${seg('spd',Object.entries(SPD).map(([k,v])=>[k,v[0]]))}</div>`;
-async function say(text,rate=.95){
+async function say(text,rate=.95,lead=false){
   hush();text=plain(text);
   if(Date.now()-cut<120){const t=talk;await new Promise(f=>setTimeout(f,120));if(t!==talk)return}
-  if(voice)return new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang='ja-JP';u.rate=rate;u.onend=u.onerror=r;setTimeout(r,2500+text.length*400);syn.speak(u)});
+  if(voice)return new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang='ja-JP';u.rate=rate;u.onend=u.onerror=r;setTimeout(r,2500+text.length*400);
+    /* 소리 없는 짧은 말을 먼저 흘려서, 잘리더라도 그쪽이 잘리게 함 */
+    if(lead){const z=new SpeechSynthesisUtterance('ん');z.voice=voice;z.lang='ja-JP';z.volume=0;syn.speak(z)}
+    syn.speak(u)});
   if(tts){try{await tts.speak(text,{language:'ja',rate:Math.max(.7,rate)})}catch(e){if(e?.code==='not_granted'){tts=null;mute()}else if(!['viewer_stopped','busy','rate_limited','replaced'].includes(e?.code))try{await tts.speak(text)}catch{}}}
 }
 const spk='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.500zM16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/></svg>';
@@ -255,7 +258,8 @@ const clipsClear=()=>{if(rp){Object.values(rp.clips).forEach(u=>URL.revokeObject
 const roleEnd=()=>{micOff();clipsClear();if(rp)rp.tok++;rp=null;try{hum?.stop()}catch{}hum=null;ac?.suspend?.().catch(()=>{})};
 function roleOpen(id,back){if(sess&&view==='lesson'){tick();keep()}hush();playing=-1;
   rp={id,back,me:prefs.me??1,hide:!!prefs.hide,i:-1,phase:'ready',clips:{},tok:0,peek:false,rec:false,err:''};view='role';render()}
-const MIC={audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}};
+/* 에코 제거를 켜면 폰이 통화 상태로 바뀌어 다음 음성의 첫소리가 잘림. 녹음 중에는 앱이 말하지 않으므로 필요 없음 */
+const MIC={audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true}};
 async function roleStart(){const R=rp,t=++R.tok;clipsClear();R.err='';R.nomic=false;R.phase='wait';render();
   /* 버튼을 누른 순간에 소리와 마이크를 준비해야 폰에서 막히지 않음 */
   au??=new Audio();au.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';au.play().catch(()=>{});
@@ -268,7 +272,7 @@ async function turn(){const R=rp,t=++R.tok,l=lessonOf(R.id),ok=()=>rp===R&&R.tok
   if(R.i>=l.d.length){R.phase='done';render();return}
   const d=l.d[R.i];
   if(d[0]!==R.me){R.phase='talk';render();roleDown();awake();await settle();if(!ok())return;
-    await Promise.all([sayD(d[1]),wait(voice||tts?600:1200+plain(d[1]).length*110)]);if(!ok())return;
+    await Promise.all([sayD(d[1],true),wait(voice||tts?600:1200+plain(d[1]).length*110)]);if(!ok())return;
     await wait(200);if(!ok())return;R.i++;return turn()}
   R.phase='listen';render();roleDown();
   if(R.nomic)return;
@@ -282,11 +286,11 @@ async function turn(){const R=rp,t=++R.tok,l=lessonOf(R.id),ok=()=>rp===R&&R.tok
   /* 말을 시작한 뒤 1.5초(실제 속도는 1.2초) 조용하면 저절로 다음 줄로. 최대 30초 */
   let an=null,buf;try{await ac.resume();an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(s).connect(an);buf=new Uint8Array(an.fftSize)}catch{an=null}
   if(mic!==m)return;
-  const t0=Date.now();let peak=0,spoke=0,last=t0;
+  const t0=Date.now();let peak=0,spoke=0,last=t0,floor=1;
   meter=setInterval(()=>{const n=Date.now();if(n-t0>30000)return roleDone();if(!an)return;
     an.getByteTimeDomainData(buf);let q=0;for(const v of buf)q+=((v-128)/128)**2;const v=Math.sqrt(q/buf.length);
     const b=$('#lvl');if(b)b.style.width=Math.min(100,v*400)+'%';
-    peak=Math.max(peak,v);if(v>Math.max(.02,peak*.2)){spoke+=60;last=n}
+    peak=Math.max(peak,v);floor=Math.min(floor*1.01,v);if(v>Math.max(.02,peak*.2,Math.min(floor*2,peak*.5))){spoke+=60;last=n}
     if(spoke>240&&n-last>(prefs.spd==='real'?1200:1500))roleDone()},60)}
 function roleDone(){if(!rp||rp.phase!=='listen')return;
   if(mic){if(mic.rec.state!=='inactive')mic.rec.stop()}else if(rp.nomic){rp.i++;turn()}}
@@ -294,7 +298,7 @@ const playClip=u=>new Promise(f=>{au??=new Audio();au.onended=au.onerror=au.onpa
 async function roleReplay(){const R=rp;if(R.phase==='replay'){R.tok++;hush();R.phase='done';R.i=lessonOf(R.id).d.length;render();return}
   const l=lessonOf(R.id),t=++R.tok;hush();awake();R.phase='replay';render();await settle();if(rp!==R||R.tok!==t)return;
   for(R.i=0;R.i<l.d.length;R.i++){render();$('#b'+R.i)?.scrollIntoView({block:'center'});
-    await(R.clips[R.i]?playClip(R.clips[R.i]):sayD(l.d[R.i][1]));if(rp!==R||R.tok!==t)return;await wait(250);if(rp!==R||R.tok!==t)return}
+    await(R.clips[R.i]?playClip(R.clips[R.i]):sayD(l.d[R.i][1],true));if(rp!==R||R.tok!==t)return;await wait(250);if(rp!==R||R.tok!==t)return}
   R.phase='done';render()}
 function role(){const R=rp,l=lessonOf(R.id),you=esc(l.who||'상대'),n=R.phase==='ready'||R.phase==='wait';
   const top=`<div class="top"><button id="rq" data-a="roleQuit">나가기</button><b style="margin:auto">${esc(l.ko)}</b>${n?'<span style="width:58px"></span>':`<button id="pf" data-a="pref" data-v="furi" aria-pressed="${prefs.furi}">후리가나</button><button id="pk" data-a="pref" data-v="ko" aria-pressed="${prefs.ko}">해석</button>`}</div>`;
