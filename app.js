@@ -21,7 +21,7 @@ const hj=w=>{const h=hanja(w);return h?`<span class="hj">한자음 ${esc(h)}</sp
 /* ── 저장: 이 브라우저 + (가능하면) 계정별 저장소 ── */
 const ls={get(k){try{return JSON.parse(localStorage.getItem('hana.'+k))}catch{return null}},set(k,v){try{localStorage.setItem('hana.'+k,JSON.stringify(v))}catch{}}};
 const blank=()=>({items:{},log:{},done:{},lines:{},star:{}});
-let st={...blank(),...ls.get('st')}, custom=ls.get('custom')||[], prefs={spd:'real',kana:'hira',kset:'base',furi:true,ko:true,auto:true,...ls.get('prefs')};
+let st={...blank(),...ls.get('st')}, custom=ls.get('custom')||[], prefs={sex:'mix',spd:'real',kana:'hira',kset:'base',furi:true,ko:true,auto:true,...ls.get('prefs')};
 let sess=ls.get('sess'), col=null, synced=false, writing=false, dirty=false, saveNote='';
 const merge=(a,b)=>{const o={items:{...a.items},log:{...a.log},done:{...b.done,...a.done}};
   for(const[k,v]of Object.entries(b.items||{}))if(!o.items[k]||v.t>o.items[k].t)o.items[k]=v;
@@ -41,9 +41,10 @@ const all=()=>[...LESSONS,...custom];
 let dict={};const index=()=>{dict={};for(const l of all()){l.k.forEach(x=>dict['k:'+x[0]]??={t:'k',x,l});l.w.forEach(x=>dict['w:'+x[0]]??={t:'w',x,l})}};index();
 
 /* ── 소리: 기기 일본어 음성 우선, 없으면 Claude 음성 ── */
-let voice=null,tts=null,talk=0;
+let voice=null,man=null,tts=null,talk=0;
 const syn=window.speechSynthesis;
-const pick=()=>{const v=(syn?.getVoices()||[]).filter(v=>/^ja/i.test(v.lang));voice=v.find(v=>/Natural|Neural|Premium|Enhanced|Siri|拡張|プレミアム/i.test(v.name))||v.find(v=>/Kyoko|Google|Nanami|O-ren/.test(v.name))||v[0]||null;mute()};
+const MAN=/Hattori|Otoya|Ichiro|Keita|Naoki|Daichi|男|\bmale\b/i;
+const pick=()=>{const ja=(syn?.getVoices()||[]).filter(v=>/^ja/i.test(v.lang)),w=ja.filter(v=>!MAN.test(v.name)),v=w.length?w:ja;man=ja.find(v=>MAN.test(v.name))||null;voice=v.find(v=>/Natural|Neural|Premium|Enhanced|Siri|拡張|プレミアム/i.test(v.name))||v.find(v=>/Kyoko|Google|Nanami|O-ren/.test(v.name))||v[0]||null;mute()};
 const mute=()=>document.documentElement.classList.toggle('mute',!voice&&!tts);
 try{pick();syn?.addEventListener?.('voiceschanged',pick)}catch{}mute();
 let cut=0; /* 직전 음성을 끊은 시각. 끊자마자 말하면 첫소리가 잘리는 기기가 있음 */
@@ -51,16 +52,19 @@ let au=null; /* 내 녹음 재생용 */
 const hush=()=>{talk++;try{if(syn?.speaking||syn?.pending){syn.cancel();cut=Date.now()}}catch{}try{tts?.stop()}catch{}au?.pause()};
 /* 대화 빠르기. 단어 발음은 늘 .95 */
 const SPD={slow:['천천히',.9],mid:['보통',1.05],real:['실제 속도',1.25]};
-const sayD=(t,lead)=>say(t,(SPD[prefs.spd]||SPD.real)[1],lead);
-const spdSeg=()=>`<div><b>말 빠르기</b>${seg('spd',Object.entries(SPD).map(([k,v])=>[k,v[0]]))}</div>`;
-async function say(text,rate=.95,lead=false){
+/* 대화 목소리. 섞어서: 두 사람을 남녀로 나누고, 역마다 상대의 성별을 번갈아 바꿈 */
+const SEX={mix:['남녀 섞어서'],f:['여자'],m:['남자']};
+const isMan=(l,who)=>prefs.sex==='m'||prefs.sex!=='f'&&(all().findIndex(x=>x.id===l.id)%2===0)===(who===0);
+const sayL=(l,i,lead)=>say(l.d[i][1],(SPD[prefs.spd]||SPD.real)[1],lead,isMan(l,l.d[i][0]));
+const spdSeg=()=>`<div><b>말 빠르기</b>${seg('spd',Object.entries(SPD).map(([k,v])=>[k,v[0]]))}</div><div><b>목소리</b>${seg('sex',Object.entries(SEX).map(([k,v])=>[k,v[0]]))}</div>`;
+async function say(text,rate=.95,lead=false,male=false){
   hush();text=plain(text);
   if(Date.now()-cut<120){const t=talk;await new Promise(f=>setTimeout(f,120));if(t!==talk)return}
-  if(voice)return new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.voice=voice;u.lang='ja-JP';u.rate=rate;u.onend=u.onerror=r;setTimeout(r,2500+text.length*400);
+  if(voice)return new Promise(r=>{const u=new SpeechSynthesisUtterance(text);u.voice=male&&man||voice;/* 남자 음성이 없는 기기에서는 높이를 낮춤 */u.pitch=male&&!man?.6:1;u.lang='ja-JP';u.rate=rate;u.onend=u.onerror=r;setTimeout(r,2500+text.length*400);
     /* 소리 없는 짧은 말을 먼저 흘려서, 잘리더라도 그쪽이 잘리게 함 */
     if(lead){const z=new SpeechSynthesisUtterance('ん');z.voice=voice;z.lang='ja-JP';z.volume=0;syn.speak(z)}
     syn.speak(u)});
-  if(tts){try{await tts.speak(text,{language:'ja',rate:Math.max(.7,rate)})}catch(e){if(e?.code==='not_granted'){tts=null;mute()}else if(!['viewer_stopped','busy','rate_limited','replaced'].includes(e?.code))try{await tts.speak(text)}catch{}}}
+  if(tts){try{await tts.speak(text,{language:'ja',rate:Math.max(.7,rate),...(male?{voice:'rounded'}:{})})}catch(e){if(e?.code==='not_granted'){tts=null;mute()}else if(!['viewer_stopped','busy','rate_limited','replaced'].includes(e?.code))try{await tts.speak(text)}catch{}}}
 }
 const spk='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.500zM16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/></svg>';
 const sayB=(t,i='',a='say')=>`<button class="say" id="say${i}" data-a="${a}" data-v="${esc(t)}" aria-label="발음 듣기">${spk}</button>`;
@@ -119,14 +123,14 @@ function step(){hush();playing=-1;cur={r:null};render();$('main')?.scrollTo(0,0)
   const q=sess.q[sess.i];
   if(q.t==='hear'||q.t==='line'){const m=$('main');m.scrollTop=m.scrollHeight}
   if(!prefs.auto)return;
-  if(q.t==='hear')sayD(lessonOf(q.l).d[q.i][1]);}
+  if(q.t==='hear')sayL(lessonOf(q.l),q.i);}
 function check(ans){
   const q=sess.q[sess.i],ok=ans===q.a;cur.r=ok;sess.n++;if(ok)sess.ok++;
   if(q.k&&!(q.k in sess.res&&!sess.res[q.k]))sess.res[q.k]=ok;
   if(q.t==='line'){const k='l:'+q.l+':'+q.i;(sess.lr??={})[k]=ok}
   $('#live').textContent=ok?'정답':'오답. 정답은 '+q.a;
   cur.r=ok;render();$('#next')?.focus({preventScroll:true});
-  if(prefs.auto)q.t==='line'?sayD(lessonOf(q.l).d[q.i][1]):say(q.t==='read'?dict[q.k].x[3]:sound(q.k));
+  if(prefs.auto)q.t==='line'?sayL(lessonOf(q.l),q.i):say(q.t==='read'?dict[q.k].x[3]:sound(q.k));
 }
 function next(){tick();
   /* 채점 뒤에 넘어가야만 저장: 새로고침하면 풀던 문제부터 */
@@ -174,7 +178,7 @@ function line(){const nx=nextL();
   <form id="gen"><h2>원하는 주제로 새 역 만들기</h2><p class="soft">Claude가 자주 틀린 단어를 참고해 같은 구성의 하루치를 만들어요. 자동 생성이라 드물게 틀린 읽기가 있을 수 있어요.</p>${sample===null?'<p class="msg">지금 보는 환경에서는 새 역을 만들 수 없어요. claude.ai에 로그인해서 열어 주세요.</p>':`<div><input id="topic" maxlength="80" aria-label="주제" placeholder="예: 거래처와 화상 회의, 온천 여행" value="${esc(topic)}" ${busy?'disabled':''}><button class="go" id="mk" ${busy||!sample?'disabled':''}>${busy?'만드는 중…':sample?'만들기':'준비 중…'}</button></div>`}${gerr?`<p class="msg">${esc(gerr)}</p>`:''}</form></div>`}
 /* 단어 한 줄. 누르면 한자 훈음, 예문, 같은 한자를 쓰는 단어가 펼쳐짐 */
 function row(k,i,tail=''){
-  if(k[0]==='l'){const{l,d}=lineOf(k);return`<div class="wd">${sayB(d[1],i,'sayd')}<div>${J(ruby(d[1]))}<small>${esc(d[2])}</small><small>${esc(l.ko)}${tail}</small></div>${starB(k,i)}</div>`}
+  if(k[0]==='l'){const{l,d}=lineOf(k);return`<div class="wd">${sayB(k,i,'sayd')}<div>${J(ruby(d[1]))}<small>${esc(d[2])}</small><small>${esc(l.ko)}${tail}</small></div>${starB(k,i)}</div>`}
   const{t,x,l}=dict[k],cs=t==='w'?[...new Set(x[0].match(/[一-龯]/g))]:[];
   const rel=cs.length?Object.entries(dict).filter(([q,e])=>q!==k&&e.t==='w'&&cs.some(c=>e.x[0].includes(c))).slice(0,6):[];
   return`<div class="wd">${sayB(sound(k),i)}<details><summary>${J(esc(x[0]))}${t==='w'?' '+hj(x[0]):''}<small>${t==='w'?J(esc(x[1]))+' · '+esc(x[2]):esc(x[1])}${tail}</small></summary><div class="more">${cs.some(HK)?`<p>${cs.filter(HK).map(c=>J(c)+' '+esc(HK(c))).join(', ')}</p>`:''}${t==='w'?`<p class="ex" lang="ja">${ruby(x[3])}</p><p>${esc(x[4])}</p>`:x[2]?`<p>${esc(x[2])}</p>`:''}${rel.length?`<p>같은 한자: ${rel.map(([,e])=>`${J(esc(e.x[0]))}(${J(esc(e.x[1]))}) ${esc(e.x[2])}`).join(' / ')}</p>`:''}<p>${esc(l.ko)}에서 배웠어요</p></div></details>${starB(k,i)}</div>`}
@@ -193,7 +197,7 @@ function record(){
   <section><h2>날짜별 기록</h2>${L.length?`<ul class="days">${L.map(([d,g])=>{const p=g.n?Math.round(g.ok/g.n*100):0,ss=all().filter(l=>st.done[l.id]===d);return`<li><b>${+d.slice(5,7)}월 ${+d.slice(8)}일</b><span class="soft">${Math.max(1,Math.round(g.s/60))}분, ${g.n}문제${ss.length?', '+J(ss.map(l=>esc(l.n)).join(' ')):''}</span><span class="bar"><i style="width:${p}%"></i></span><span>${p}%</span></li>`}).join('')}</ul>`:'<p class="soft">첫 역을 마치면 날짜별로 보여요.</p>'}</section></div>`}
 const words=()=>nav()+`<div class="w page"><h2>단어장</h2><p class="soft">덜 익힌 단어부터 보여요. 주황 칸이 많을수록 잘 외운 단어예요.</p><div class="tools"><input id="find" aria-label="단어 찾기" placeholder="일본어나 뜻으로 찾기" value="${esc(find)}">${Object.keys(st.items).length?'<button class="go" id="wk" data-a="weak">약한 단어 10개 복습</button>':''}</div><div class="words" id="wl">${wordRows()}</div></div>`;
 
-const bub=(l,d,i,o={})=>`<div class="bub ${d[0]?'me':''} ${playing===i?'now':''}" id="b${i}"><div>${J(ruby(d[1]))}${prefs.ko||o.ko?`<small>${esc(d[2])}</small>`:''}</div>${sayB(d[1],i,'sayd')}</div>`;
+const bub=(l,d,i,o={})=>`<div class="bub ${d[0]?'me':''} ${playing===i?'now':''}" id="b${i}"><div>${J(ruby(d[1]))}${prefs.ko||o.ko?`<small>${esc(d[2])}</small>`:''}</div>${sayB('l:'+l.id+':'+i,i,'sayd')}</div>`;
 const optsH=(q,ja)=>`<div class="opts">${q.o.map((o,i)=>`<button id="o${i}" data-a="pick" data-v="${i}" ${ja?'lang="ja"':''} ${cur.r!==null?'disabled':''} class="${cur.r===null?'':o===q.a?'g':i===cur.p?'b':''}">${esc(o)}</button>`).join('')}</div>`;
 /* 푸는 중에는 후리가나가 정답을 알려주지 않게 대상 단어에는 읽기를 달지 않음 */
 const senH=x=>`<p class="sen" lang="ja">${ruby(x[3])}</p>`;
@@ -211,7 +215,7 @@ function foot(q){
   if(['list','hear','all'].includes(q.t))return`<div class="foot">${nx(q.t==='all'?'학습 마치기':'계속')}</div>`;
   if(cur.r===null)return`<div class="foot"><button class="alt" id="skip" data-a="skip">모르겠어요</button></div>`;
   const e=q.k&&dict[q.k],x=e?.x,ex=q.t==='line'?esc(q.a):e.t==='k'?`${J(esc(x[0]))} ${esc(x[1])}${x[2]?`<br><span class="soft">${esc(x[2])}</span>`:''}`:`${J(esc(x[0]))} ${J(esc(x[1]))} ${esc(x[2])}${hj(x[0])?'<br>'+hj(x[0]):''}`;
-  return`<div class="foot ${cur.r?'g':'b'}"><div><b class="t">${cur.r?'정답이에요':'정답을 확인하세요'}</b><br>${ex}</div>${sayB(q.t==='line'?lessonOf(q.l).d[q.i][1]:sound(q.k),'f',q.t==='line'?'sayd':'say')}${starB(q.k||'l:'+q.l+':'+q.i,'f')}${nx('계속')}</div>`}
+  return`<div class="foot ${cur.r?'g':'b'}"><div><b class="t">${cur.r?'정답이에요':'정답을 확인하세요'}</b><br>${ex}</div>${sayB(q.t==='line'?'l:'+q.l+':'+q.i:sound(q.k),'f',q.t==='line'?'sayd':'say')}${starB(q.k||'l:'+q.l+':'+q.i,'f')}${nx('계속')}</div>`}
 const lesson=()=>{const q=sess.q[sess.i];return`<div class="les ${prefs.furi?'':'nofuri'}"><div class="top"><button id="quit" data-a="quit">나가기</button><div class="track" role="progressbar" aria-label="진행" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(sess.i/sess.q.length*100)}"><i style="width:${sess.i/sess.q.length*100}%"></i></div>${q.s==='대화'||q.t==='read'?`<button id="pf" data-a="pref" data-v="furi" aria-pressed="${prefs.furi}">후리가나</button>`:''}${q.s==='대화'?`<button id="pk" data-a="pref" data-v="ko" aria-pressed="${prefs.ko}">해석</button>`:''}<button id="pa" class="ply" data-a="pref" data-v="auto" aria-pressed="${prefs.auto}">자동 재생</button></div><main><div class="st">${body(q)}</div></main>${foot(q)}</div>`};
 const ending=()=>{const bad=Object.entries({...end.res,...end.lr}).filter(e=>!e[1]).map(e=>e[0]),l=end.id&&lessonOf(end.id),nx=l&&nextL();
   return`<div class="scene">${art}<div class="sign"><div class="board"><h1 lang="ja">${l?esc(l.n):'復習'}</h1><p lang="ja" class="yo">${l?esc(l.y):'ふくしゅう'}</p><p class="ko">${l?'도착했어요':'복습을 마쳤어요'}</p><div class="belt"></div><div class="nb"><span>${Math.max(1,Math.round(end.sec/60))}분</span><span>정답률 ${end.n?Math.round(end.ok/end.n*100):100}%</span></div></div></div></div><div class="w start"><p><b>${streak()}일 연속으로 공부했어요</b><span class="soft">${bad.length?'틀린 문제는 기록에 모아 두었어요.':'틀린 단어가 없어요. 간격을 두고 다시 확인할게요.'}</span></p>${nx?`<button class="alt" id="fin" data-a="nav" data-v="today">오늘은 그만</button><button class="go" id="go" data-a="start" data-v="${esc(nx.id)}">다음 역 가기</button>`:'<button class="go" id="go" data-a="nav" data-v="today">완료</button>'}</div><div class="w page" style="padding-top:0"><div class="words">${bad.map((k,i)=>row(k,i)).join('')}</div></div>`};
@@ -272,7 +276,7 @@ async function turn(){const R=rp,t=++R.tok,l=lessonOf(R.id),ok=()=>rp===R&&R.tok
   if(R.i>=l.d.length){R.phase='done';render();return}
   const d=l.d[R.i];
   if(d[0]!==R.me){R.phase='talk';render();roleDown();awake();await settle();if(!ok())return;
-    await Promise.all([sayD(d[1],true),wait(voice||tts?600:1200+plain(d[1]).length*110)]);if(!ok())return;
+    await Promise.all([sayL(l,R.i,true),wait(voice||tts?600:1200+plain(d[1]).length*110)]);if(!ok())return;
     await wait(200);if(!ok())return;R.i++;return turn()}
   R.phase='listen';render();roleDown();
   if(R.nomic)return;
@@ -298,14 +302,14 @@ const playClip=u=>new Promise(f=>{au??=new Audio();au.onended=au.onerror=au.onpa
 async function roleReplay(){const R=rp;if(R.phase==='replay'){R.tok++;hush();R.phase='done';R.i=lessonOf(R.id).d.length;render();return}
   const l=lessonOf(R.id),t=++R.tok;hush();awake();R.phase='replay';render();await settle();if(rp!==R||R.tok!==t)return;
   for(R.i=0;R.i<l.d.length;R.i++){render();$('#b'+R.i)?.scrollIntoView({block:'center'});
-    await(R.clips[R.i]?playClip(R.clips[R.i]):sayD(l.d[R.i][1],true));if(rp!==R||R.tok!==t)return;await wait(250);if(rp!==R||R.tok!==t)return}
+    await(R.clips[R.i]?playClip(R.clips[R.i]):sayL(l,R.i,true));if(rp!==R||R.tok!==t)return;await wait(250);if(rp!==R||R.tok!==t)return}
   R.phase='done';render()}
 function role(){const R=rp,l=lessonOf(R.id),you=esc(l.who||'상대'),n=R.phase==='ready'||R.phase==='wait';
   const top=`<div class="top"><button id="rq" data-a="roleQuit">나가기</button><b style="margin:auto">${esc(l.ko)}</b>${n?'<span style="width:58px"></span>':`<button id="pf" data-a="pref" data-v="furi" aria-pressed="${prefs.furi}">후리가나</button><button id="pk" data-a="pref" data-v="ko" aria-pressed="${prefs.ko}">해석</button>`}</div>`;
   if(n)return`<div class="les">${top}<main><div class="st"><h2>직접 대화해 보세요</h2><p>상대 대사는 앱이 읽어 줘요. 내 차례가 되면 소리 내어 말하세요. 말을 마치면 저절로 다음 줄로 넘어가요.</p><div><b>내가 맡을 역할</b>${`<div class="seg">${[[1,'나'],[0,you]].map(([v,t])=>`<button id="me${v}" data-a="me" data-v="${v}" aria-pressed="${R.me===v}">${t}</button>`).join('')}</div>`}</div><div><b>내 대사</b><div class="seg">${[[0,'보면서 말하기'],[1,'해석만 보고 말하기']].map(([v,t])=>`<button id="hd${v}" data-a="hide" data-v="${v}" aria-pressed="${+R.hide===v}">${t}</button>`).join('')}</div></div><div class="ply">${spdSeg()}</div><p class="soft">녹음은 저장하지 않아요. 이 화면을 나가면 사라져요.</p></div></main><div class="foot"><button class="go" id="rgo" data-a="roleStart" ${R.phase==='wait'?'disabled':''}>${R.phase==='wait'?'마이크 준비 중…':'대화 시작'}</button></div></div>`;
   const fin=R.phase==='done'||R.phase==='replay',upto=fin?l.d.length:R.i+1;
   const chat=l.d.slice(0,upto).map((d,i)=>{const m=d[0]===R.me,now=i===R.i&&R.phase!=='done',cover=m&&now&&R.phase==='listen'&&R.hide&&!R.peek;
-    return`<div class="bub ${m?'me':''} ${now?'now':''}" id="b${i}"><div>${cover?`<b>${esc(d[2])}</b>`:`${J(ruby(d[1]))}${prefs.ko?`<small>${esc(d[2])}</small>`:''}`}</div>${fin&&R.phase==='done'?(m&&R.clips[i]?`<button class="alt mine" id="cl${i}" data-a="clip" data-v="${i}">내 목소리</button>`:'')+sayB(d[1],i,'sayd'):''}</div>`}).join('');
+    return`<div class="bub ${m?'me':''} ${now?'now':''}" id="b${i}"><div>${cover?`<b>${esc(d[2])}</b>`:`${J(ruby(d[1]))}${prefs.ko?`<small>${esc(d[2])}</small>`:''}`}</div>${fin&&R.phase==='done'?(m&&R.clips[i]?`<button class="alt mine" id="cl${i}" data-a="clip" data-v="${i}">내 목소리</button>`:'')+sayB('l:'+l.id+':'+i,i,'sayd'):''}</div>`}).join('');
   const has=Object.keys(R.clips).length;
   const f=R.phase==='listen'?`<div class="foot rec-on"><div><b>${R.rec?'듣고 있어요. 말하세요':R.nomic?'내 차례예요. 말하세요':'마이크를 켜는 중…'}</b>${R.rec?'<div class="bar"><i id="lvl"></i></div>':''}</div>${R.hide&&!R.peek?'<button class="alt" id="pe" data-a="peek">대사 보기</button>':''}${R.rec?'<button class="alt" id="ag" data-a="again">다시</button>':''}<button class="go" id="dn" data-a="said" ${R.rec||R.nomic?'':'disabled'}>다 말했어요</button></div>`
    :R.phase==='talk'?`<div class="foot"><div class="soft">${l.d[R.i][0]?'나':you} 차례예요. 들어 보세요.</div></div>`
@@ -317,14 +321,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&rp&&!['rea
 const go=v=>{if(sess&&view==='lesson'){tick();keep()}roleEnd();hush();view=v;try{history.replaceState(null,'','#'+v)}catch{}render();scrollTo(0,0)};
 async function playAll(){if(playing>=0){hush();playing=-1;render();return}
   const l=lessonOf(sess.q[sess.i].l);
-  for(let i=0;i<l.d.length;i++){playing=i;render();$('#b'+i)?.scrollIntoView({block:'nearest'});const p=sayD(l.d[i][1]),t=talk;await p;if(t!==talk)return}
+  for(let i=0;i<l.d.length;i++){playing=i;render();$('#b'+i)?.scrollIntoView({block:'nearest'});const p=sayL(l,i),t=talk;await p;if(t!==talk)return}
   playing=-1;render()}
 const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},start:v=>{begin(makeLesson(lessonOf(v)))},resume:()=>enter(),drop:()=>{unhold();render()},
- sayd:v=>{const p=playing;playing=-1;if(p>=0)render();sayD(v)},
+ sayd:v=>{const p=playing;playing=-1;if(p>=0)render();const{l,i}=lineOf(v);sayL(l,i)},
  review:()=>{const k=reviewKeys();if(k.length)begin(makeDrill(k))},
  weak:()=>{const k=weak();if(k.length)begin(makeDrill(k))},quit:()=>go('today'),next,skip:()=>{cur.p=-1;check(null)},
  pick:v=>{if(cur.r!==null)return;cur.p=+v;check(sess.q[sess.i].o[v])},
- ...Object.fromEntries(['kana','kset','spd'].map(k=>[k,v=>{prefs[k]=v;ls.set('prefs',prefs);render()}])),
+ ...Object.fromEntries(['kana','kset','spd','sex'].map(k=>[k,v=>{prefs[k]=v;ls.set('prefs',prefs);render()}])),
  redo:()=>{const k=wrongs().slice(0,10).map(x=>x.k);if(k.length)begin(makeDrill(k))},more:()=>{more=true;render()},
  star:v=>{const on=!st.star[v]?.on;st.star[v]={on,t:Date.now()};save();for(const b of document.querySelectorAll('.star'))if(b.dataset.v===v)b.setAttribute('aria-pressed',on);$('#live').textContent=on?'더 볼 단어에 담았어요':'더 볼 단어에서 뺐어요'},
  role:v=>roleOpen(v,view),roleQuit:()=>{const b=rp.back;roleEnd();hush();if(b==='lesson'&&sess){view='lesson';mark=Date.now();cur={r:null};render()}else go('line')},
