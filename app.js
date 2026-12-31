@@ -296,15 +296,11 @@ async function turn(){const R=rp,t=++R.tok,l=lessonOf(R.id),ok=()=>rp===R&&R.tok
   rec.onstop=()=>{if(m.drop||!ok())return;clearInterval(meter);mic=null;s.getTracks().forEach(x=>x.stop());freed=Date.now();
     if(parts.length){if(R.clips[i])URL.revokeObjectURL(R.clips[i]);R.clips[i]=URL.createObjectURL(new Blob(parts,{type:rec.mimeType}))}R.i++;turn()};
   rec.start();R.rec=true;render();roleDown();
-  /* 말을 시작한 뒤 1.5초(실제 속도는 1.2초) 조용하면 저절로 다음 줄로. 최대 30초 */
-  let an=null,buf;try{await ac.resume();an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(s).connect(an);buf=new Uint8Array(an.fftSize)}catch{an=null}
+  /* 소리 크기만 보여 줌. 다음 줄로는 사용자가 '다 말했어요'를 눌러야 넘어감 */
+  let an,buf;try{await ac.resume();an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(s).connect(an);buf=new Uint8Array(an.fftSize)}catch{return}
   if(mic!==m)return;
-  const t0=Date.now();let peak=0,spoke=0,last=t0,floor=1;
-  meter=setInterval(()=>{const n=Date.now();if(n-t0>30000)return roleDone();if(!an)return;
-    an.getByteTimeDomainData(buf);let q=0;for(const v of buf)q+=((v-128)/128)**2;const v=Math.sqrt(q/buf.length);
-    const b=$('#lvl');if(b)b.style.width=Math.min(100,v*400)+'%';
-    peak=Math.max(peak,v);floor=Math.min(floor*1.01,v);if(v>Math.max(.02,peak*.2,Math.min(floor*2,peak*.5))){spoke+=60;last=n}
-    if(spoke>240&&n-last>(prefs.spd==='real'?1200:1500))roleDone()},60)}
+  meter=setInterval(()=>{an.getByteTimeDomainData(buf);let q=0;for(const v of buf)q+=((v-128)/128)**2;
+    const b=$('#lvl');if(b)b.style.width=Math.min(100,Math.sqrt(q/buf.length)*400)+'%'},60)}
 function roleDone(){if(!rp||rp.phase!=='listen')return;
   if(mic){if(mic.rec.state!=='inactive')mic.rec.stop()}else if(rp.nomic){rp.i++;turn()}}
 /* 재생이 끝나거나 멈추면 true, 재생을 못 하면 false. 앞 소리의 끝 신호에 속지 않게 재생이 시작된 뒤의 신호만 받음 */
@@ -321,7 +317,7 @@ async function roleReplay(){const R=rp;if(R.phase==='replay'){R.tok++;hush();R.p
   R.phase='done';render()}
 function role(){const R=rp,l=lessonOf(R.id),you=esc(l.who||'상대'),n=R.phase==='ready'||R.phase==='wait';
   const top=`<div class="top"><button id="rq" data-a="roleQuit">나가기</button><b style="margin:auto">${esc(l.ko)}</b>${n?'<span style="width:58px"></span>':`<button id="pf" data-a="pref" data-v="furi" aria-pressed="${prefs.furi}">후리가나</button><button id="pk" data-a="pref" data-v="ko" aria-pressed="${prefs.ko}">해석</button>`}</div>`;
-  if(n)return`<div class="les">${top}<main><div class="st"><h2>직접 대화해 보세요</h2><p>상대 대사는 앱이 읽어 줘요. 내 차례가 되면 소리 내어 말하세요. 말을 마치면 저절로 다음 줄로 넘어가요.</p><div><b>내가 맡을 역할</b>${`<div class="seg">${[[1,'나'],[0,you]].map(([v,t])=>`<button id="me${v}" data-a="me" data-v="${v}" aria-pressed="${R.me===v}">${t}</button>`).join('')}</div>`}</div><div><b>내 대사</b><div class="seg">${[[0,'보면서 말하기'],[1,'해석만 보고 말하기']].map(([v,t])=>`<button id="hd${v}" data-a="hide" data-v="${v}" aria-pressed="${+R.hide===v}">${t}</button>`).join('')}</div></div><div class="ply">${spdSeg()}</div><p class="soft">녹음은 저장하지 않아요. 이 화면을 나가면 사라져요.</p></div></main><div class="foot"><button class="go" id="rgo" data-a="roleStart" ${R.phase==='wait'?'disabled':''}>${R.phase==='wait'?'마이크 준비 중…':'대화 시작'}</button></div></div>`;
+  if(n)return`<div class="les">${top}<main><div class="st"><h2>직접 대화해 보세요</h2><p>상대 대사는 앱이 읽어 줘요. 내 차례가 되면 소리 내어 말하세요. 천천히 말해도 괜찮아요. 다 말한 뒤 ‘다 말했어요’를 누르면 다음 줄로 넘어가요.</p><div><b>내가 맡을 역할</b>${`<div class="seg">${[[1,'나'],[0,you]].map(([v,t])=>`<button id="me${v}" data-a="me" data-v="${v}" aria-pressed="${R.me===v}">${t}</button>`).join('')}</div>`}</div><div><b>내 대사</b><div class="seg">${[[0,'보면서 말하기'],[1,'해석만 보고 말하기']].map(([v,t])=>`<button id="hd${v}" data-a="hide" data-v="${v}" aria-pressed="${+R.hide===v}">${t}</button>`).join('')}</div></div><div class="ply">${spdSeg()}</div><p class="soft">녹음은 저장하지 않아요. 이 화면을 나가면 사라져요.</p></div></main><div class="foot"><button class="go" id="rgo" data-a="roleStart" ${R.phase==='wait'?'disabled':''}>${R.phase==='wait'?'마이크 준비 중…':'대화 시작'}</button></div></div>`;
   const fin=R.phase==='done'||R.phase==='replay',upto=fin?l.d.length:R.i+1;
   const chat=l.d.slice(0,upto).map((d,i)=>{const m=d[0]===R.me,now=i===R.i&&R.phase!=='done',cover=m&&now&&R.phase==='listen'&&R.hide&&!R.peek;
     return`<div class="bub ${m?'me':''} ${now?'now':''}" id="b${i}"><div>${cover?`<b>${esc(d[2])}</b>`:`${J(ruby(d[1]))}${prefs.ko?`<small>${esc(d[2])}</small>`:''}`}</div>${fin&&R.phase==='done'?(m&&R.clips[i]?`<button class="alt mine" id="cl${i}" data-a="clip" data-v="${i}">내 목소리</button>`:'')+sayB('l:'+l.id+':'+i,i,'sayd'):''}</div>`}).join('');
