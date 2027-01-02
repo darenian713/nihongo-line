@@ -2,7 +2,9 @@
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const RB=/([\d一-龯々ヶ]+)\[([ぁ-んー]+)\]/g;
-const ruby=s=>esc(s.replace(/\//g,'')).replace(RB,'<ruby>$1<rt>$2</rt></ruby>').replace('《','<mark>').replace('》','</mark>');
+/* src(k:단어, w:단어, l:역:줄)를 주면 문장 속 단어마다 눌러서 담을 수 있게 함 */
+const ruby=(s,src)=>{let n=0;const tw=(h,t)=>src?`<span class="tw ${saved(s,n)?'on':''}" role="button" tabindex="0" data-a="word" data-v="${esc(src)}|${n++}">${h}</span>`:h;
+  return esc(s.replace(/\//g,'')).replace(WR,(m,a,b)=>tw(a?`<ruby>${a}<rt>${b}</rt></ruby>`:m)).replace('《','<mark>').replace('》','</mark>')};
 const plain=s=>s.replace(RB,'$1').replace(/[《》\/]/g,'');
 const J=(s,c='')=>`<span lang="ja" class="${c}">${s}</span>`;
 const shuf=a=>{a=[...a];for(let i=a.length;i>1;){const j=Math.random()*i--|0;[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -38,6 +40,17 @@ async function push(){
 const save=()=>{ls.set('st',st);push()};
 const saveCustom=async l=>{custom.push(l);ls.set('custom',custom);if(col)try{await col.doc('lesson-'+l.id).set({json:JSON.stringify(l)})}catch{saveNote='새 역을 계정에 저장하지 못했어요. 이 브라우저에는 저장되어 있어요.'}};
 const all=()=>[...LESSONS,...custom];
+/* ── 문장 속 단어: n번째 단어의 기본형, 읽기, 뜻. 단어장에 있으면 그 단어로 ── */
+const WR=/([\d一-龯々ヶ]+)\[([ぁ-んー]+)\]|[ァ-ヶー]{2,}/g;
+function wordAt(s,n){s=s.replace(/\//g,'');const m=[...s.matchAll(WR)][n];if(!m)return null;
+  const sur=m[1]||m[0],rd=m[2]||sur,aft=s.slice(m.index+m[0].length);
+  let g,v;for(let i=4;i>=0&&v==null;i--){g=m[0]+aft.slice(0,i);if(aft.length>=i)v=GLOSS[g]}
+  const own=(b,y)=>{const t=dict['w:'+b]?.x[1]===(y||dict['w:'+b]?.x[1])&&dict['w:'+b]?'w:'+b:dict['k:'+b]?'k:'+b:'';return t&&{key:t,base:b,yo:t[0]==='w'?dict[t].x[1]:b,ko:t[0]==='w'?dict[t].x[2]:dict[t].x[1],g:v==null?'':g}};
+  if(v==null)return own(sur,rd)||{key:'x:'+sur,base:sur,yo:rd,ko:'',g:''};
+  const[b='',ko='']=v.split(/:(.*)/s),[p,q]=b.split('/'),base=(p||sur).replace('~',sur),yo=q||(p?.includes('~')?p.replace('~',rd):p?'':rd);
+  return own(base,yo)||{key:'x:'+base,base,yo,ko,g}}
+/* ── 문장 속 단어 끝 ── */
+const saved=(s,n)=>{const w=wordAt(s,n);return w&&!!st.star[w.key]?.on};
 let dict={};const index=()=>{dict={};for(const l of all()){l.k.forEach(x=>dict['k:'+x[0]]??={t:'k',x,l});l.w.forEach(x=>dict['w:'+x[0]]??={t:'w',x,l})}};index();
 
 /* ── 소리: 기기 일본어 음성 우선, 없으면 Claude 음성 ── */
@@ -187,38 +200,44 @@ function line(){const nx=nextL();
   <form id="gen"><h2>원하는 주제로 새 역 만들기</h2><p class="soft">Claude가 자주 틀린 단어를 참고해 같은 구성의 하루치를 만들어요. 자동 생성이라 드물게 틀린 읽기가 있을 수 있어요.</p>${sample===null?'<p class="msg">지금 보는 환경에서는 새 역을 만들 수 없어요. claude.ai에 로그인해서 열어 주세요.</p>':`<div><input id="topic" maxlength="80" aria-label="주제" placeholder="예: 거래처와 화상 회의, 온천 여행" value="${esc(topic)}" ${busy?'disabled':''}><button class="go" id="mk" ${busy||!sample?'disabled':''}>${busy?'만드는 중…':sample?'만들기':'준비 중…'}</button></div>`}${gerr?`<p class="msg">${esc(gerr)}</p>`:''}</form></div>`}
 /* 단어 한 줄. 누르면 한자 훈음, 예문, 같은 한자를 쓰는 단어가 펼쳐짐 */
 function row(k,i,tail=''){
-  if(k[0]==='l'){const{l,d}=lineOf(k);return`<div class="wd">${sayB(k,i,'sayd')}<div>${J(ruby(d[1]))}<small>${esc(d[2])}</small><small>${esc(l.ko)}${tail}</small></div>${starB(k,i)}</div>`}
+  if(k[0]==='x'){const{x:[b,y,ko],s,sk}=st.star[k],cs=[...new Set(b.match(/[一-龯]/g))].filter(HK);return`<div class="wd">${sayB(y,i)}<details><summary>${J(esc(b))} ${hj(b)}<small>${y!==b?J(esc(y))+(ko?' · ':''):''}${esc(ko)}</small></summary><div class="more">${cs.length?`<p>${cs.map(c=>J(c)+' '+esc(HK(c))).join(', ')}</p>`:''}<p class="ex" lang="ja">${ruby(s)}</p><p>${esc(sk)}</p></div></details>${starB(k,i)}</div>`}
+  if(k[0]==='l'){const{l,d}=lineOf(k);return`<div class="wd">${sayB(k,i,'sayd')}<div>${J(ruby(d[1],k))}<small>${esc(d[2])}</small><small>${esc(l.ko)}${tail}</small></div>${starB(k,i)}</div>`}
   const{t,x,l}=dict[k],cs=t==='w'?[...new Set(x[0].match(/[一-龯]/g))]:[];
   const rel=cs.length?Object.entries(dict).filter(([q,e])=>q!==k&&e.t==='w'&&cs.some(c=>e.x[0].includes(c))).slice(0,6):[];
-  return`<div class="wd">${sayB(sound(k),i)}<details><summary>${J(esc(x[0]))}${t==='w'?' '+hj(x[0]):''}<small>${t==='w'?J(esc(x[1]))+' · '+esc(x[2]):esc(x[1])}${tail}</small></summary><div class="more">${cs.some(HK)?`<p>${cs.filter(HK).map(c=>J(c)+' '+esc(HK(c))).join(', ')}</p>`:''}${t==='w'?`<p class="ex" lang="ja">${ruby(x[3])}</p><p>${esc(x[4])}</p>`:x[2]?`<p>${esc(x[2])}</p>`:''}${rel.length?`<p>같은 한자: ${rel.map(([,e])=>`${J(esc(e.x[0]))}(${J(esc(e.x[1]))}) ${esc(e.x[2])}`).join(' / ')}</p>`:''}<p>${esc(l.ko)}에서 배웠어요</p></div></details>${starB(k,i)}</div>`}
+  return`<div class="wd">${sayB(sound(k),i)}<details><summary>${J(esc(x[0]))}${t==='w'?' '+hj(x[0]):''}<small>${t==='w'?J(esc(x[1]))+' · '+esc(x[2]):esc(x[1])}${tail}</small></summary><div class="more">${cs.some(HK)?`<p>${cs.filter(HK).map(c=>J(c)+' '+esc(HK(c))).join(', ')}</p>`:''}${t==='w'?`<p class="ex" lang="ja">${ruby(x[3],k)}</p><p>${esc(x[4])}</p>`:x[2]?`<p>${esc(x[2])}</p>`:''}${rel.length?`<p>같은 한자: ${rel.map(([,e])=>`${J(esc(e.x[0]))}(${J(esc(e.x[1]))}) ${esc(e.x[2])}`).join(' / ')}</p>`:''}<p>${esc(l.ko)}에서 배웠어요</p></div></details>${starB(k,i)}</div>`}
 const lvl=b=>`<span class="lv" role="img" aria-label="익힘 ${b+1}/6">${[0,1,2,3,4,5].map(n=>`<i class="${n<=b?'on':''}"></i>`).join('')}</span>`;
-const wordRows=()=>{const f=find.trim();const r=Object.entries(st.items).filter(([k])=>dict[k]).filter(([k])=>{const x=dict[k].x;return!f||x.slice(0,3).some(s=>s.includes(f))||dict[k].t==='w'&&hanja(x[0]).includes(f)}).sort((a,b)=>a[1].b-b[1].b);
-  return r.length?r.map(([k,v],i)=>row(k,i,lvl(v.b))).join(''):`<p class="soft">${f?'찾는 단어가 없어요.':'아직 배운 단어가 없어요. 첫 역을 마치면 여기에 모여요.'}</p>`};
+/* 문장에서 눌러 담은 단어 (x:). 단어장에 없는 말이라 뜻과 문장을 함께 저장해 둠 */
+const picked=()=>Object.entries(st.star).filter(([k,v])=>k[0]==='x'&&v.on&&v.x).sort((a,b)=>b[1].t-a[1].t).map(e=>e[0]);
+const wordRows=()=>{const f=find.trim(),P=picked().filter(k=>!f||st.star[k].x.some(s=>s.includes(f))||hanja(st.star[k].x[0]).includes(f));
+  const top=P.length?`<h3>문장에서 담은 단어</h3>${P.map((k,i)=>row(k,'x'+i)).join('')}<h3>역에서 배운 단어</h3>`:'';const r=Object.entries(st.items).filter(([k])=>dict[k]).filter(([k])=>{const x=dict[k].x;return!f||x.slice(0,3).some(s=>s.includes(f))||dict[k].t==='w'&&hanja(x[0]).includes(f)}).sort((a,b)=>a[1].b-b[1].b);
+  return top+(r.length?r.map(([k,v],i)=>row(k,i,lvl(v.b))).join(''):`<p class="soft">${f?'찾는 단어가 없어요.':'아직 배운 단어가 없어요. 첫 역을 마치면 여기에 모여요.'}</p>`)};
 let more=false;
 function record(){
   const W=wrongs(),open=W.filter(x=>!x.ok).length,shown=more?W:W.slice(0,20);
-  const S=Object.entries(st.star).filter(([k,v])=>v.on&&(k[0]==='l'?lineOf(k):dict[k])).sort((a,b)=>b[1].t-a[1].t).map(e=>e[0]);
+  const P=picked(),S=Object.entries(st.star).filter(([k,v])=>v.on&&k[0]!=='x'&&(k[0]==='l'?lineOf(k):dict[k])).sort((a,b)=>b[1].t-a[1].t).map(e=>e[0]);
   const hard=W.filter(x=>x.w>1&&!st.star[x.k]?.on).slice(0,10).map(x=>x.k);
   const L=Object.entries(st.log).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,14),N=Object.values(st.log).reduce((a,g)=>[a[0]+g.s,a[1]+g.n,a[2]+g.ok],[0,0,0]);
   return nav()+`<div class="w page rec"><h2>내 기록</h2><div class="nums"><p><b>${Object.keys(st.log).length}일</b>공부한 날</p><p><b>${N[1]?Math.round(N[2]/N[1]*100)+'%':'–'}</b>정답률</p><p><b>${N[0]?Math.max(1,Math.round(N[0]/60)):0}분</b>공부 시간</p></div>
   <section><h2>틀린 문제</h2><p class="soft">${!W.length?'아직 틀린 문제가 없어요. 틀리면 여기에 모여요.':open?`다시 맞혀야 할 문제가 ${open}개 있어요. 단어를 누르면 자세히 볼 수 있어요.`:'틀린 문제를 모두 다시 맞혔어요.'}</p>${W.length?`<div class="tools"><button class="go" id="redo" data-a="redo">틀린 문제 다시 풀기</button></div><div class="words">${shown.map((x,i)=>row(x.k,'w'+i,` · ${x.w}번 틀림${x.ok?' · <span class="fx">다시 맞힘</span>':''}`)).join('')}</div>${W.length>shown.length?`<p><button class="alt" id="more" data-a="more">${W.length-shown.length}개 더 보기</button></p>`:''}`:''}</section>
+  <section><h2>문장에서 담은 단어</h2><p class="soft">${P.length?`${P.length}개를 담았어요. 단어를 누르면 나온 문장을 볼 수 있어요.`:'문제나 대화를 볼 때 점선이 있는 단어를 누르면 뜻을 보고 여기에 담을 수 있어요.'}</p>${P.length?`<div class="words">${P.map((k,i)=>row(k,'x'+i)).join('')}</div>`:''}</section>
   <section><h2>더 살펴볼 단어</h2><p class="soft">${S.length||hard.length?'별표로 담은 것과 두 번 이상 틀린 것이에요.':'문제를 풀거나 단어장을 볼 때 별표를 누르면 여기에 담겨요. 두 번 이상 틀린 것도 저절로 보여요.'}</p>${S.length?`<h3>별표로 담은 것</h3><div class="words">${S.map((k,i)=>row(k,'s'+i)).join('')}</div>`:''}${hard.length?`<h3>자주 틀린 것</h3><div class="words">${hard.map((k,i)=>row(k,'h'+i)).join('')}</div>`:''}</section>
   <section><h2>날짜별 기록</h2>${L.length?`<ul class="days">${L.map(([d,g])=>{const p=g.n?Math.round(g.ok/g.n*100):0,ss=all().filter(l=>st.done[l.id]===d);return`<li><b>${+d.slice(5,7)}월 ${+d.slice(8)}일</b><span class="soft">${Math.max(1,Math.round(g.s/60))}분, ${g.n}문제${ss.length?', '+J(ss.map(l=>esc(l.n)).join(' ')):''}</span><span class="bar"><i style="width:${p}%"></i></span><span>${p}%</span></li>`}).join('')}</ul>`:'<p class="soft">첫 역을 마치면 날짜별로 보여요.</p>'}</section></div>`}
 const words=()=>nav()+`<div class="w page"><h2>단어장</h2><p class="soft">덜 익힌 단어부터 보여요. 주황 칸이 많을수록 잘 외운 단어예요.</p><div class="tools"><input id="find" aria-label="단어 찾기" placeholder="일본어나 뜻으로 찾기" value="${esc(find)}">${Object.keys(st.items).length?'<button class="go" id="wk" data-a="weak">약한 단어 10개 복습</button>':''}</div><div class="words" id="wl">${wordRows()}</div></div>`;
 
-const bub=(l,d,i,o={})=>`<div class="bub ${d[0]?'me':''} ${playing===i?'now':''}" id="b${i}"><div>${J(ruby(d[1]))}${prefs.ko||o.ko?`<small>${esc(d[2])}</small>`:''}</div>${sayB('l:'+l.id+':'+i,i,'sayd')}</div>`;
+const bub=(l,d,i,o={})=>`<div class="bub ${d[0]?'me':''} ${playing===i?'now':''}" id="b${i}"><div>${J(ruby(d[1],'l:'+l.id+':'+i))}${prefs.ko||o.ko?`<small>${esc(d[2])}</small>`:''}</div>${sayB('l:'+l.id+':'+i,i,'sayd')}</div>`;
 const optsH=(q,ja)=>`<div class="opts">${q.o.map((o,i)=>`<button id="o${i}" data-a="pick" data-v="${i}" ${ja?'lang="ja"':''} ${cur.r!==null?'disabled':''} class="${cur.r===null?'':o===q.a?'g':i===cur.p?'b':''}">${esc(o)}</button>`).join('')}</div>`;
 /* 푸는 중에는 후리가나가 정답을 알려주지 않게 대상 단어에는 읽기를 달지 않음 */
-const senH=x=>`<p class="sen" lang="ja">${ruby(x[3])}</p>`;
+const senH=(x,k)=>`<p class="sen" lang="ja">${ruby(x[3],k)}</p>`;
+const tapTip='<p class="soft c">점선이 있는 단어를 누르면 뜻을 보고 담을 수 있어요.</p>';
 const base=x=>x[3].includes('《'+x[0]+'》')?'':`<p class="soft c">기본형 ${J(esc(x[0]))}</p>`;
 function body(q){const e=q.k&&dict[q.k],x=e?.x,l=q.l&&lessonOf(q.l);
   if(q.t==='list')return`<h2>오늘의 ${q.s}</h2><p class="soft">소리 내어 한 번씩 읽어 보세요.</p><div>${q.ks.map((k,i)=>{const{t,x}=dict[k];return`<div class="li"><div>${t==='w'?`<ruby lang="ja">${esc(x[0])}<rt>${esc(x[1])}</rt></ruby>`:J(esc(x[0]))}<br>${esc(t==='w'?x[2]:x[1])}${t==='w'&&hj(x[0])?'<br>'+hj(x[0]):''}${t==='k'&&x[2]?`<br><span class="soft">${esc(x[2])}</span>`:''}</div>${sayB(sound(k),i)}${starB(k,i)}</div>`}).join('')}</div>`;
   if(q.t==='mean')return`<h2>무슨 뜻일까요?</h2><p class="big" lang="ja">${esc(x[0])}</p>${optsH(q)}`;
-  if(q.t==='read')return`<h2>밑줄 친 단어는 어떻게 읽나요?</h2><div>${senH(x)}${base(x)}</div>${cur.r===null?'':`<p class="c">${esc(x[4])}</p>`}${optsH(q,1)}`;
-  if(q.t==='all')return`<h2>대화 전체를 이어서 읽어 보세요</h2><p class="ply"><button class="alt" id="play" data-a="play">${playing<0?'처음부터 듣기':'멈추기'}</button></p><div class="ply">${spdSeg()}</div><p><button class="go" id="rp" data-a="role" data-v="${esc(l.id)}">직접 대화해 보기</button></p><div class="chat">${l.d.map((d,i)=>bub(l,d,i)).join('')}</div><div class="tip">${J(esc(l.pt[0]))}<p>${esc(l.pt[1])}</p></div>`;
+  if(q.t==='read')return`<h2>밑줄 친 단어는 어떻게 읽나요?</h2><div>${senH(x,q.k)}${base(x)}</div>${cur.r===null?'':`<p class="c">${esc(x[4])}</p>`}${picked().length?'':tapTip}${optsH(q,1)}`;
+  if(q.t==='all')return`<h2>대화 전체를 이어서 읽어 보세요</h2><p class="ply"><button class="alt" id="play" data-a="play">${playing<0?'처음부터 듣기':'멈추기'}</button></p><div class="ply">${spdSeg()}</div><p><button class="go" id="rp" data-a="role" data-v="${esc(l.id)}">직접 대화해 보기</button></p>${tapTip.replace(' c"','"')}<div class="chat">${l.d.map((d,i)=>bub(l,d,i)).join('')}</div><div class="tip">${J(esc(l.pt[0]))}<p>${esc(l.pt[1])}</p></div>`;
   const past=l.d.slice(0,q.i).map((d,i)=>bub(l,d,i)).join(''),d=l.d[q.i];
   if(q.t==='hear')return`<div class="chat">${past}${bub(l,d,q.i)}</div>`;
-  return`<div class="chat">${past}<div class="bub ${d[0]?'me':''} now"><div>${J(ruby(d[1]))}</div></div></div><div><h2>무슨 뜻일까요?</h2></div>${optsH(q).replace('opts','opts one')}`}
+  return`<div class="chat">${past}<div class="bub ${d[0]?'me':''} now"><div>${J(ruby(d[1],'l:'+l.id+':'+q.i))}</div></div></div><div><h2>무슨 뜻일까요?</h2></div>${optsH(q).replace('opts','opts one')}`}
 function foot(q){
   const nx=t=>`<button class="go" id="next" data-a="next">${t}</button>`;
   if(['list','hear','all'].includes(q.t))return`<div class="foot">${nx(q.t==='all'?'학습 마치기':'계속')}</div>`;
@@ -229,7 +248,7 @@ const lesson=()=>{const q=sess.q[sess.i];return`<div class="les ${prefs.furi?'':
 const ending=()=>{const bad=Object.entries({...end.res,...end.lr}).filter(e=>!e[1]).map(e=>e[0]),l=end.id&&lessonOf(end.id),nx=l&&nextL();
   return`<div class="scene">${art}<div class="sign"><div class="board"><h1 lang="ja">${l?esc(l.n):'復習'}</h1><p lang="ja" class="yo">${l?esc(l.y):'ふくしゅう'}</p><p class="ko">${l?'도착했어요':'복습을 마쳤어요'}</p><div class="belt"></div><div class="nb"><span>${Math.max(1,Math.round(end.sec/60))}분</span><span>정답률 ${end.n?Math.round(end.ok/end.n*100):100}%</span></div></div></div></div><div class="w start"><p><b>${streak()}일 연속으로 공부했어요</b><span class="soft">${bad.length?'틀린 문제는 기록에 모아 두었어요.':'틀린 단어가 없어요. 간격을 두고 다시 확인할게요.'}</span></p>${nx?`<button class="alt" id="fin" data-a="nav" data-v="today">오늘은 그만</button><button class="go" id="go" data-a="start" data-v="${esc(nx.id)}">다음 역 가기</button>`:'<button class="go" id="go" data-a="nav" data-v="today">완료</button>'}</div><div class="w page" style="padding-top:0"><div class="words">${bad.map((k,i)=>row(k,i)).join('')}</div></div>`};
 function render(){const f=document.activeElement?.id,m=$('main')?.scrollTop;
-  app.style.height=view==='lesson'||view==='role'?'100%':'';
+  app.style.height=view==='lesson'||view==='role'?'100%':'';if(app.style.height)app.style.height='100dvh';/* 주소창이 숨으면 늘어난 높이까지 채움. dvh를 모르는 브라우저는 100% 유지 */
   app.innerHTML=({today,line,words,record,lesson,role,end:ending})[view]();
   if(m&&$('main'))$('main').scrollTop=m;
   if(f)document.getElementById(f)?.focus({preventScroll:true})}
@@ -320,13 +339,23 @@ function role(){const R=rp,l=lessonOf(R.id),you=esc(l.who||'상대'),n=R.phase==
   if(n)return`<div class="les">${top}<main><div class="st"><h2>직접 대화해 보세요</h2><p>상대 대사는 앱이 읽어 줘요. 내 차례가 되면 소리 내어 말하세요. 천천히 말해도 괜찮아요. 다 말한 뒤 ‘다 말했어요’를 누르면 다음 줄로 넘어가요.</p><div><b>내가 맡을 역할</b>${`<div class="seg">${[[1,'나'],[0,you]].map(([v,t])=>`<button id="me${v}" data-a="me" data-v="${v}" aria-pressed="${R.me===v}">${t}</button>`).join('')}</div>`}</div><div><b>내 대사</b><div class="seg">${[[0,'보면서 말하기'],[1,'해석만 보고 말하기']].map(([v,t])=>`<button id="hd${v}" data-a="hide" data-v="${v}" aria-pressed="${+R.hide===v}">${t}</button>`).join('')}</div></div><div class="ply">${spdSeg()}</div><p class="soft">녹음은 저장하지 않아요. 이 화면을 나가면 사라져요.</p></div></main><div class="foot"><button class="go" id="rgo" data-a="roleStart" ${R.phase==='wait'?'disabled':''}>${R.phase==='wait'?'마이크 준비 중…':'대화 시작'}</button></div></div>`;
   const fin=R.phase==='done'||R.phase==='replay',upto=fin?l.d.length:R.i+1;
   const chat=l.d.slice(0,upto).map((d,i)=>{const m=d[0]===R.me,now=i===R.i&&R.phase!=='done',cover=m&&now&&R.phase==='listen'&&R.hide&&!R.peek;
-    return`<div class="bub ${m?'me':''} ${now?'now':''}" id="b${i}"><div>${cover?`<b>${esc(d[2])}</b>`:`${J(ruby(d[1]))}${prefs.ko?`<small>${esc(d[2])}</small>`:''}`}</div>${fin&&R.phase==='done'?(m&&R.clips[i]?`<button class="alt mine" id="cl${i}" data-a="clip" data-v="${i}">내 목소리</button>`:'')+sayB('l:'+l.id+':'+i,i,'sayd'):''}</div>`}).join('');
+    return`<div class="bub ${m?'me':''} ${now?'now':''}" id="b${i}"><div>${cover?`<b>${esc(d[2])}</b>`:`${J(ruby(d[1],R.phase==='done'?'l:'+l.id+':'+i:''))}${prefs.ko?`<small>${esc(d[2])}</small>`:''}`}</div>${fin&&R.phase==='done'?(m&&R.clips[i]?`<button class="alt mine" id="cl${i}" data-a="clip" data-v="${i}">내 목소리</button>`:'')+sayB('l:'+l.id+':'+i,i,'sayd'):''}</div>`}).join('');
   const has=Object.keys(R.clips).length;
   const f=R.phase==='listen'?`<div class="foot rec-on"><div><b>${R.rec?'듣고 있어요. 말하세요':R.nomic?'내 차례예요. 말하세요':'마이크를 켜는 중…'}</b>${R.rec?'<div class="bar"><i id="lvl"></i></div>':''}</div>${R.hide&&!R.peek?'<button class="alt" id="pe" data-a="peek">대사 보기</button>':''}${R.rec?'<button class="alt" id="ag" data-a="again">다시</button>':''}<button class="go" id="dn" data-a="said" ${R.rec||R.nomic?'':'disabled'}>다 말했어요</button></div>`
    :R.phase==='talk'?`<div class="foot"><div class="soft">${l.d[R.i][0]?'나':you} 차례예요. 들어 보세요.</div></div>`
    :`<div class="foot">${R.phase==='done'?'<button class="alt" id="rre" data-a="roleAgain">다시 하기</button>':''}<button class="go" id="rpl" data-a="replay">${R.phase==='replay'?'멈추기':has?'내 대화 들어 보기':'대화 전체 듣기'}</button></div>`;
   return`<div class="les ${prefs.furi?'':'nofuri'}">${top}<main><div class="st">${R.err?`<p class="msg">${esc(R.err)}</p>`:''}${R.phase==='done'?`<h2>대화를 마쳤어요</h2>`:''}<div class="chat">${chat}</div></div></main>${f}</div>`}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&rp&&!['ready','done'].includes(rp.phase)){const p=rp.phase;rp.tok++;micOff();hush();rp.phase=p==='replay'?'done':'ready';render()}});
+
+/* ── 단어 창: 문장 속 단어를 누르면 읽기와 뜻을 보고 기록에 담음 ── */
+const sheet=document.createElement('dialog');sheet.id='sheet';sheet.setAttribute('aria-label','단어');document.body.append(sheet);
+let tapped=null;
+function openWord(v){const[src,n]=v.split('|'),e=src[0]==='l'?lineOf(src)?.d.slice(1):dict[src]?.x.slice(3,5);if(!e)return;
+  tapped={...wordAt(e[0],+n),s:e[0],sk:e[1]};drawWord();if(!sheet.open)sheet.showModal()}
+function drawWord(){const w=tapped,on=!!st.star[w.key]?.on;
+  sheet.innerHTML=`<div class="top2"><div><p class="tb" lang="ja">${esc(w.base)}</p>${w.yo!==w.base?`<p class="ty" lang="ja">${esc(w.yo)}</p>`:''}</div>${sayB(w.yo,'w','sayw')}</div><p class="tk">${esc(w.ko||'뜻이 아직 없는 단어예요. 아래 문장으로 기억해 두세요.')}</p>${hj(w.base)?`<p>${hj(w.base)}</p>`:''}<p class="soft">${J(esc(plain(w.s)))}<br>${esc(w.sk)}</p><div class="tf"><button class="alt" id="wx" data-a="wordX">닫기</button><button class="go" id="wp" data-a="pickW" aria-pressed="${on}">${on?'담은 단어예요. 빼기':'기록에 담기'}</button></div>`}
+sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close()});
+sheet.addEventListener('close',()=>{tapped=null});
 
 /* ── 입력 ── */
 const go=v=>{if(sess&&view==='lesson'){tick();keep()}roleEnd();hush();view=v;try{history.replaceState(null,'','#'+v)}catch{}render();scrollTo(0,0)};
@@ -341,7 +370,9 @@ const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},star
  pick:v=>{if(cur.r!==null)return;cur.p=+v;check(sess.q[sess.i].o[v])},
  ...Object.fromEntries(['kana','kset','spd','sex'].map(k=>[k,v=>{prefs[k]=v;ls.set('prefs',prefs);if(k==='sex'&&pack.id===null&&rp)ready(lessonOf(rp.id));render()}])),
  redo:()=>{const k=wrongs().slice(0,10).map(x=>x.k);if(k.length)begin(makeDrill(k))},more:()=>{more=true;render()},
- star:v=>{const on=!st.star[v]?.on;st.star[v]={on,t:Date.now()};save();for(const b of document.querySelectorAll('.star'))if(b.dataset.v===v)b.setAttribute('aria-pressed',on);$('#live').textContent=on?'더 볼 단어에 담았어요':'더 볼 단어에서 뺐어요'},
+ word:openWord,sayw:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},wordX:()=>sheet.close(),
+ pickW:()=>{const w=tapped,on=!st.star[w.key]?.on;st.star[w.key]={on,t:Date.now(),...(w.key[0]==='x'?{x:[w.base,w.yo,w.ko],s:w.s,sk:w.sk}:{})};save();sheet.close();render();$('#live').textContent=on?'기록에 담았어요':'기록에서 뺐어요'},
+ star:v=>{const on=!st.star[v]?.on;st.star[v]={...st.star[v],on,t:Date.now()};save();for(const b of document.querySelectorAll('.star'))if(b.dataset.v===v)b.setAttribute('aria-pressed',on);$('#live').textContent=on?'더 볼 단어에 담았어요':'더 볼 단어에서 뺐어요'},
  role:v=>roleOpen(v,view),roleQuit:()=>{const b=rp.back;roleEnd();hush();if(b==='lesson'&&sess){view='lesson';mark=Date.now();cur={r:null};render()}else go('line')},
  roleStart,roleAgain:()=>{hush();clipsClear();rp.phase='ready';rp.i=-1;render()},said:roleDone,replay:roleReplay,again:()=>{micOff();turn()},peek:()=>{rp.peek=true;render()},
  me:v=>{rp.me=prefs.me=+v;ls.set('prefs',prefs);render()},hide:v=>{rp.hide=!!+v;prefs.hide=rp.hide;ls.set('prefs',prefs);render()},clip:v=>{hush();playClip(rp.clips[v])},
@@ -349,7 +380,9 @@ const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},star
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)A[b.dataset.a](b.dataset.v)});
 document.addEventListener('submit',e=>{e.preventDefault();generate()});
 document.addEventListener('input',e=>{if(e.target.id==='find'){find=e.target.value;$('#wl').innerHTML=wordRows()}if(e.target.id==='topic')topic=e.target.value});
-document.addEventListener('keydown',e=>{if(view!=='lesson'||e.ctrlKey||e.metaKey||e.altKey)return;
+document.addEventListener('keydown',e=>{
+  if(sheet.open)return;if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('tw')){e.preventDefault();return e.target.click()}
+  if(view!=='lesson'||e.ctrlKey||e.metaKey||e.altKey)return;
   if(e.key==='Enter'&&!e.target.closest('button')){$('#next')?.click()}
   else if(/^[1-9]$/.test(e.key))$('#o'+(e.key-1))?.click()});
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(['today','line','words','record'].includes(h)&&h!==view)go(h)});
