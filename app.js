@@ -194,7 +194,9 @@ const KT={base:['기본',5,'あa いi うu えe おo かka きki くku けke こ
  yo:['요음',3,'きゃkya きゅkyu きょkyo しゃsha しゅshu しょsho ちゃcha ちゅchu ちょcho にゃnya にゅnyu にょnyo ひゃhya ひゅhyu ひょhyo みゃmya みゅmyu みょmyo りゃrya りゅryu りょryo ぎゃgya ぎゅgyu ぎょgyo じゃja じゅju じょjo びゃbya びゅbyu びょbyo ぴゃpya ぴゅpyu ぴょpyo']};
 const kata=w=>[...w].map(c=>String.fromCharCode(c.charCodeAt(0)+96)).join('');
 const seg=(k,o)=>`<div class="seg">${o.map(([v,t])=>`<button id="${k}-${v}" data-a="${k}" data-v="${v}" aria-pressed="${prefs[k]===v}">${t}</button>`).join('')}</div>`;
-const kana=()=>{const[,n,str]=KT[prefs.kset]||KT.base;return`<section class="w kana" id="kana"><h2>가나 표</h2>${seg('kana',[['hira','히라가나'],['kata','가타카나']])}${seg('kset',Object.entries(KT).map(([k,v])=>[k,v[0]]))}<div class="kt" style="grid-template-columns:repeat(${n},minmax(0,1fr))">${str.split(' ').map((c,i)=>{if(c==='_')return'<i></i>';const h=c.replace(/[a-z]+/,''),g=prefs.kana==='kata'?kata(h):h;return`<button id="kn${i}" data-a="say" data-v="${g}"><span lang="ja">${g}</span><small>${c.slice(h.length)}</small></button>`}).join('')}</div></section>`};
+/* 가나 표는 접어 두고 누를 때만 펼침. 앱을 다시 열면 접힌 상태 */
+let kOpen=false;
+const kana=()=>{const[,n,str]=KT[prefs.kset]||KT.base,bt=`<button class="alt kb" id="kb" data-a="kanaT" aria-expanded="${kOpen}">가나 표 ${kOpen?'접기':'보기'}</button>`;if(!kOpen)return`<section class="w kana" id="kana">${bt}</section>`;return`<section class="w kana" id="kana">${bt}${seg('kana',[['hira','히라가나'],['kata','가타카나']])}${seg('kset',Object.entries(KT).map(([k,v])=>[k,v[0]]))}<div class="kt" style="grid-template-columns:repeat(${n},minmax(0,1fr))">${str.split(' ').map((c,i)=>{if(c==='_')return'<i></i>';const h=c.replace(/[a-z]+/,''),g=prefs.kana==='kata'?kata(h):h;return`<button id="kn${i}" data-a="say" data-v="${g}"><span lang="ja">${g}</span><small>${c.slice(h.length)}</small></button>`}).join('')}</div></section>`};
 const nextL=()=>all().find(l=>!st.done[l.id]);
 const streak=()=>{let n=0,i=st.log[dkey()]?0:-1;while(st.log[dkey(i--)])n++;return n};
 const nav=()=>`<nav class="w"><b>하루 한 역 일본어</b>${[['today','오늘'],['line','노선도'],['words','단어장'],['record','기록'],['help','사용설명']].map(([k,t])=>`<button id="n-${k}" data-a="nav" data-v="${k}" ${view===k?'aria-current="page"':''}>${t}</button>`).join('')}</nav>`;
@@ -239,7 +241,7 @@ function record(){
   <section><h2>문장에서 담은 단어</h2><p class="soft">${P.length?`${P.length}개를 담았어요. 복습 10문제에 최대 3개씩 섞여 나와요.`:'아직 담은 단어가 없어요.'}</p>${P.length?`<div class="words">${P.map((k,i)=>row(k,'x'+i)).join('')}</div>`:''}</section>
   <section><h2>더 살펴볼 단어</h2><p class="soft">${S.length||hard.length?'별표로 담은 것과 두 번 이상 틀린 것이에요.':'문제를 풀거나 단어장을 볼 때 별표를 누르면 여기에 담겨요. 두 번 이상 틀린 것도 저절로 보여요.'}</p>${S.length?`<h3>별표로 담은 것</h3><div class="words">${S.map((k,i)=>row(k,'s'+i)).join('')}</div>`:''}${hard.length?`<h3>자주 틀린 것</h3><div class="words">${hard.map((k,i)=>row(k,'h'+i)).join('')}</div>`:''}</section>
   <section><h2>날짜별 기록</h2>${L.length?`<ul class="days">${L.map(([d,g])=>{const p=g.n?Math.round(g.ok/g.n*100):0,ss=all().filter(l=>st.done[l.id]===d);return`<li><b>${+d.slice(5,7)}월 ${+d.slice(8)}일</b><span class="soft">${Math.max(1,Math.round(g.s/60))}분, ${g.n}문제${ss.length?', '+J(ss.map(l=>esc(l.n)).join(' ')):''}</span><span class="bar"><i style="width:${p}%"></i></span><span>${p}%</span></li>`}).join('')}</ul>`:'<p class="soft">첫 역을 마치면 날짜별로 보여요.</p>'}</section></div>`}
-const HELP=[['하루 공부',['오늘 탭에서 출발하기를 누르면 한 역을 시작해요. 한 역은 10문제예요.','하루에 여러 역을 가도 되고, 노선도에서 원하는 역을 골라도 돼요.','중간에 나가도 풀던 문제부터 이어서 할 수 있어요.']],
+const HELP=[['하루 공부',['오늘 탭에서 출발하기를 누르면 한 역을 시작해요. 한 역은 10문제예요.','하루에 여러 역을 가도 되고, 노선도에서 원하는 역을 골라도 돼요.','중간에 나가도 풀던 문제부터 이어서 할 수 있어요.','글자가 헷갈리면 오늘 탭 아래쪽의 가나 표 보기를 누르세요.']],
  ['단어 담기',['문장에서 점선이 있는 단어를 누르면 읽기와 뜻이 나와요. 기록에 담기를 누르면 저장돼요.','담은 단어는 주황색으로 보여요. 다시 눌러서 뺄 수 있어요.','별표를 누르면 문제에 나온 단어나 대화 문장도 담을 수 있어요.']],
  ['복습',['오늘 탭의 복습 10문제는 하고 싶을 때만 하면 돼요.','배운 단어와 지난 대화, 문장에서 담은 단어가 섞여 나와요.']],
  ['직접 대화하기',['노선도에서 대화를 누르거나, 학습 마지막 화면에서 직접 대화해 보기를 누르세요.','내 차례에 소리 내어 말하고, 다 말했어요를 누르면 다음 줄로 넘어가요.','말 빠르기와 목소리, 내가 맡을 역할을 고를 수 있어요.','녹음은 저장하지 않아요. 화면을 나가면 사라져요.']],
@@ -395,7 +397,7 @@ const A={nav:go,say:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},star
  weak:()=>{const k=weak();if(k.length)begin(makeDrill(k))},quit:()=>go('today'),next,skip:()=>{cur.p=-1;check(null)},
  pick:v=>{if(cur.r!==null)return;cur.p=+v;check(sess.q[sess.i].o[v])},
  ...Object.fromEntries(['kana','kset','spd','sex'].map(k=>[k,v=>{prefs[k]=v;ls.set('prefs',prefs);if(k==='sex'&&pack.id===null&&rp)ready(lessonOf(rp.id));render()}])),
- redo:()=>{const k=wrongs().slice(0,10).map(x=>x.k);if(k.length)begin(makeDrill(k))},more:()=>{more=true;render()},
+ redo:()=>{const k=wrongs().slice(0,10).map(x=>x.k);if(k.length)begin(makeDrill(k))},more:()=>{more=true;render()},kanaT:()=>{kOpen=!kOpen;render()},
  word:openWord,sayw:v=>{const p=playing;playing=-1;if(p>=0)render();say(v)},wordX:()=>sheet.close(),
  pickW:()=>{const w=tapped,on=!st.star[w.key]?.on;st.star[w.key]={on,t:Date.now(),...(w.key[0]==='x'?{x:[w.base,w.yo,w.ko],s:w.s,sk:w.sk}:{})};index();save();sheet.close();render();$('#live').textContent=on?'기록에 담았어요':'기록에서 뺐어요'},
  star:v=>{const on=!st.star[v]?.on;st.star[v]={...st.star[v],on,t:Date.now()};save();for(const b of document.querySelectorAll('.star'))if(b.dataset.v===v)b.setAttribute('aria-pressed',on);$('#live').textContent=on?'더 볼 단어에 담았어요':'더 볼 단어에서 뺐어요'},
